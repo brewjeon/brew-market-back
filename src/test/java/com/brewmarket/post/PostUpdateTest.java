@@ -207,6 +207,38 @@ class PostUpdateTest {
                 inquiries.reservation(winner, seller.getId()).state());
     }
 
+    @Test
+    void onlyTheReservedBuyerCanCancelWithTheCurrentVersion() throws Exception {
+        long buyer = userRepository.saveAndFlush(new User(UUID.randomUUID() + "@example.com", "구매자")).getId();
+        long otherBuyer = userRepository.saveAndFlush(new User(UUID.randomUUID() + "@example.com", "다른 구매자")).getId();
+        long room = inquiries.inquire(original.getId(), buyer, "거래할 수 있나요?");
+        long otherRoom = inquiries.inquire(original.getId(), otherBuyer, "구매하고 싶어요.");
+        long beforeReservation = inquiries.reservation(room, seller.getId()).version();
+        mockMvc.perform(reservationChange(room, seller.getId(), "CONFIRM", beforeReservation))
+                .andExpect(status().isNoContent());
+        inquiries.confirmMeeting(room, buyer, inquiries.reservation(room, buyer).meetingVersion());
+        assertEquals(true, inquiries.reservation(room, buyer).meetingConfirmedByBuyer());
+
+        long current = inquiries.reservation(room, buyer).buyerCancellationVersion();
+        assertEquals(null, inquiries.reservation(otherRoom, otherBuyer).buyerCancellationVersion());
+        mockMvc.perform(reservationChange(otherRoom, otherBuyer, "CANCEL", current))
+                .andExpect(status().isConflict());
+        mockMvc.perform(reservationChange(room, buyer, "CANCEL", beforeReservation))
+                .andExpect(status().isConflict());
+        mockMvc.perform(reservationChange(room, buyer, "COMPLETE", current))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(reservationChange(room, buyer, "CANCEL", current))
+                .andExpect(status().isNoContent());
+
+        var reservation = inquiries.reservation(room, seller.getId());
+        assertEquals(InquiryService.ReservationState.AVAILABLE, reservation.state());
+        assertEquals(null, reservation.meetingAt());
+        assertFalse(reservation.meetingConfirmedByBuyer());
+        var notice = inquiries.messages(room, seller.getId()).getLast();
+        assertEquals(buyer, notice.senderId());
+        assertEquals("구매자가 예약을 취소했습니다.", notice.content());
+    }
+
     private int tryConfirm(long roomId, long version, CountDownLatch ready, CountDownLatch start) throws Exception {
         ready.countDown();
         if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("예약 테스트 시작 신호가 없습니다.");
