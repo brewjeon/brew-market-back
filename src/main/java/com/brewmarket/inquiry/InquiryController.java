@@ -105,6 +105,13 @@ public class InquiryController {
 
     public record ExistingRoomResponse(Long roomId) {}
 
+    @GetMapping("/upcoming-meetings")
+    public InquiryService.UpcomingMeetingPage upcomingMeetings(@AuthenticationPrincipal BrewOidcUser user,
+            @RequestParam(name = "after", required = false) Instant after,
+            @RequestParam(name = "afterRoomId", required = false) Long afterRoomId) {
+        return service.upcomingMeetings(userId(user), after, afterRoomId);
+    }
+
     @GetMapping
     public InquiryService.RoomPage rooms(@AuthenticationPrincipal BrewOidcUser user,
                                          @RequestParam(value = "before", required = false) Long before,
