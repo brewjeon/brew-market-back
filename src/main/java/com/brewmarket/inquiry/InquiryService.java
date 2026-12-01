@@ -58,10 +58,10 @@ public class InquiryService {
         }
     }
     public record Reservation(ReservationState state, Long version, Instant meetingAt, String meetingPlace,
-                              Long meetingVersion, boolean meetingConfirmedByBuyer) {}
+                              Long meetingVersion, boolean meetingConfirmedByBuyer, Long buyerCancellationVersion) {}
 
     private static final Reservation UNAVAILABLE_RESERVATION =
-            new Reservation(ReservationState.UNAVAILABLE, null, null, null, null, false);
+            new Reservation(ReservationState.UNAVAILABLE, null, null, null, null, false, null);
 
     @Transactional(readOnly = true)
     public Reservation reservation(long roomId, long userId) {
@@ -77,7 +77,8 @@ public class InquiryService {
                                   Instant meetingAt, String meetingPlace) {
         InquiryRoom room = requireParticipant(roomId, userId, false);
 
-        if (room.sellerId != userId) {
+        boolean buyerCancellation = action == ReservationAction.CANCEL && room.buyerId == userId;
+        if (room.sellerId != userId && !buyerCancellation) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "판매자만 예약을 변경할 수 있습니다.");
         }
         if (room.postId == null) {
@@ -87,7 +88,7 @@ public class InquiryService {
         // 서로 다른 대화에서 들어온 요청도 동일한 게시글 행에서 순서를 결정한다.
         Post post = findActivePostForUpdate(room.postId);
 
-        if (post.getSellerId() != userId) {
+        if (post.getSellerId() != room.sellerId) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
         requireReservationVersion(post, version);
@@ -106,8 +107,9 @@ public class InquiryService {
 
         // 일반 메시지와 같은 방 잠금으로 메시지 번호와 읽음 위치의 순서를 유지한다.
         InquiryRoom lockedRoom = requireParticipant(roomId, userId, true);
+        String historyMessage = buyerCancellation ? "구매자가 예약을 취소했습니다." : action.historyMessage;
         messageRepository.save(
-                new InquiryMessage(lockedRoom, userId, action.historyMessage, InquiryMessage.Kind.SYSTEM)
+                new InquiryMessage(lockedRoom, userId, historyMessage, InquiryMessage.Kind.SYSTEM)
         );
 
         if (action == ReservationAction.RESCHEDULE) {
@@ -174,9 +176,11 @@ public class InquiryService {
         String meetingPlace = showMeeting ? post.getMeetingPlace() : null;
         Long meetingVersion = room.buyerId == userId && meetingAt != null && meetingPlace != null
                 ? post.getVersion() : null;
+        Long buyerCancellationVersion = showMeeting && room.buyerId == userId ? post.getVersion() : null;
 
         return new Reservation(state, post.getSellerId() == userId ? post.getVersion() : null,
-                meetingAt, meetingPlace, meetingVersion, showMeeting && post.isMeetingConfirmedByBuyer());
+                meetingAt, meetingPlace, meetingVersion, showMeeting && post.isMeetingConfirmedByBuyer(),
+                buyerCancellationVersion);
     }
 
     @Transactional
