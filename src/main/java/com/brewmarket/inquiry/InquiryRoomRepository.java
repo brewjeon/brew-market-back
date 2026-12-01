@@ -1,14 +1,41 @@
 package com.brewmarket.inquiry;
 
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 interface InquiryRoomRepository extends JpaRepository<InquiryRoom, Long> {
+    interface UpcomingMeeting {
+        long getRoomId();
+        String getTitle();
+        String getCounterpartNickname();
+        Instant getMeetingAt();
+        String getMeetingPlace();
+    }
+
+    @Query("""
+            select r.id as roomId, p.title as title, peer.nickname as counterpartNickname,
+                   p.meetingAt as meetingAt, p.meetingPlace as meetingPlace
+            from InquiryRoom r
+            join Post p on p.id = r.postId and p.reservationRoomId = r.id
+            join User peer on peer.id = case when r.buyerId = :userId then r.sellerId else r.buyerId end
+            where (r.buyerId = :userId or r.sellerId = :userId)
+              and p.deletedAt is null
+              and p.status = com.brewmarket.post.PostStatus.RESERVED
+              and p.meetingAt > :now and p.meetingPlace is not null
+              and (p.meetingAt > :after or (p.meetingAt = :after and r.id > :afterRoomId))
+            order by p.meetingAt asc, r.id asc
+            """)
+    List<UpcomingMeeting> findUpcomingMeetings(@Param("userId") long userId, @Param("now") Instant now,
+                                               @Param("after") Instant after, @Param("afterRoomId") long afterRoomId,
+                                               Pageable pageable);
+
     String PARTICIPANT_QUERY = """
             select r from InquiryRoom r
             where r.id = :roomId and (r.buyerId = :userId or r.sellerId = :userId)
