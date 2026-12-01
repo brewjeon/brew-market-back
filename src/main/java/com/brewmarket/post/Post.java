@@ -66,6 +66,9 @@ public class Post {
     @Column(name = "meeting_place", length = 200)
     private String meetingPlace;
 
+    @Column(name = "meeting_confirmed_by_buyer", nullable = false)
+    private boolean meetingConfirmedByBuyer;
+
     @Column(name = "image_key", length = 100)
     private String imageKey;
 
@@ -86,8 +89,7 @@ public class Post {
         if (status == PostStatus.COMPLETED) throw new PostStatusConflictException();
         status = nextStatus;
         if (nextStatus != PostStatus.RESERVED) {
-            meetingAt = null;
-            meetingPlace = null;
+            replaceMeetingDetails(null, null);
         }
     }
 
@@ -115,14 +117,17 @@ public class Post {
         return meetingPlace;
     }
 
+    public boolean isMeetingConfirmedByBuyer() {
+        return meetingConfirmedByBuyer;
+    }
+
     public void reserveFor(long roomId, Instant meetingAt, String meetingPlace) {
         if (status != PostStatus.FOR_SALE) {
             throw new PostReservationConflictException("판매 중인 글만 예약할 수 있습니다.");
         }
         changeStatus(PostStatus.RESERVED);
         reservationRoomId = roomId;
-        this.meetingAt = meetingAt;
-        this.meetingPlace = meetingPlace;
+        replaceMeetingDetails(meetingAt, meetingPlace);
     }
 
     public boolean rescheduleReservation(long roomId, Instant meetingAt, String meetingPlace) {
@@ -130,9 +135,29 @@ public class Post {
         if (Objects.equals(this.meetingAt, meetingAt) && Objects.equals(this.meetingPlace, meetingPlace)) {
             return false;
         }
+
+        replaceMeetingDetails(meetingAt, meetingPlace);
+        return true;
+    }
+
+    public boolean confirmMeetingByBuyer(long roomId) {
+        requireActiveReservation(roomId);
+        if (meetingAt == null || meetingPlace == null) {
+            throw new PostReservationConflictException("시간과 장소가 정해진 약속만 확인할 수 있습니다.");
+        }
+
+        if (meetingConfirmedByBuyer) {
+            return false;
+        }
+
+        meetingConfirmedByBuyer = true;
+        return true;
+    }
+
+    private void replaceMeetingDetails(Instant meetingAt, String meetingPlace) {
         this.meetingAt = meetingAt;
         this.meetingPlace = meetingPlace;
-        return true;
+        meetingConfirmedByBuyer = false;
     }
 
     public void cancelReservation(long roomId) {

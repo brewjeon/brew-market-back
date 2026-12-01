@@ -57,15 +57,19 @@ public class InquiryService {
             this.historyMessage = historyMessage;
         }
     }
-    public record Reservation(ReservationState state, Long version, Instant meetingAt, String meetingPlace) {}
+    public record Reservation(ReservationState state, Long version, Instant meetingAt, String meetingPlace,
+                              Long meetingVersion, boolean meetingConfirmedByBuyer) {}
+
+    private static final Reservation UNAVAILABLE_RESERVATION =
+            new Reservation(ReservationState.UNAVAILABLE, null, null, null, null, false);
 
     @Transactional(readOnly = true)
     public Reservation reservation(long roomId, long userId) {
         InquiryRoom room = requireParticipant(roomId, userId, false);
-        if (room.postId == null) return new Reservation(ReservationState.UNAVAILABLE, null, null, null);
+        if (room.postId == null) return UNAVAILABLE_RESERVATION;
         return postRepository.findByIdAndDeletedAtIsNull(room.postId)
                 .map(post -> toReservation(post, room, userId))
-                .orElseGet(() -> new Reservation(ReservationState.UNAVAILABLE, null, null, null));
+                .orElse(UNAVAILABLE_RESERVATION);
     }
 
     @Transactional
@@ -81,16 +85,12 @@ public class InquiryService {
         }
 
         // 서로 다른 대화에서 들어온 요청도 동일한 게시글 행에서 순서를 결정한다.
-        Post post = postRepository.findByIdForUpdate(room.postId)
-                .filter(active -> active.getDeletedAt() == null)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        Post post = findActivePostForUpdate(room.postId);
 
         if (post.getSellerId() != userId) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
-        if (!Objects.equals(post.getVersion(), version)) {
-            throw new PostReservationConflictException("게시글 상태가 변경되었습니다. 확인한 뒤 다시 시도해 주세요.");
-        }
+        requireReservationVersion(post, version);
 
         switch (action) {
             case CONFIRM -> post.reserveFor(roomId, meetingAt, validateMeetingDetails(meetingAt, meetingPlace));
@@ -117,6 +117,36 @@ public class InquiryService {
         }
     }
 
+    @Transactional
+    public void confirmMeeting(long roomId, long userId, long meetingVersion) {
+        InquiryRoom room = requireParticipant(roomId, userId, false);
+        if (room.buyerId != userId) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "구매자만 약속을 확인할 수 있습니다.");
+        }
+        if (room.postId == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+
+        Post post = findActivePostForUpdate(room.postId);
+        requireReservationVersion(post, meetingVersion);
+
+        if (post.confirmMeetingByBuyer(roomId)) {
+            events.publishEvent(new InquiryUpdates.MeetingConfirmationChanged(roomId));
+        }
+    }
+
+    private Post findActivePostForUpdate(long postId) {
+        return postRepository.findByIdForUpdate(postId)
+                .filter(post -> post.getDeletedAt() == null)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    private void requireReservationVersion(Post post, long version) {
+        if (!Objects.equals(post.getVersion(), version)) {
+            throw new PostReservationConflictException("게시글 상태가 변경되었습니다. 확인한 뒤 다시 시도해 주세요.");
+        }
+    }
+
     private String validateMeetingDetails(Instant meetingAt, String meetingPlace) {
         if (meetingAt == null || !meetingAt.isAfter(Instant.now()) || meetingAt.isAfter(MAX_MEETING_AT)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "현재보다 늦은 약속 시간을 입력해 주세요.");
@@ -140,8 +170,13 @@ public class InquiryService {
             state = post.hasSelectedReservation() ? ReservationState.RESERVED_ELSEWHERE : ReservationState.LEGACY_RESERVED;
         }
         boolean showMeeting = state == ReservationState.RESERVED_HERE;
+        Instant meetingAt = showMeeting ? post.getMeetingAt() : null;
+        String meetingPlace = showMeeting ? post.getMeetingPlace() : null;
+        Long meetingVersion = room.buyerId == userId && meetingAt != null && meetingPlace != null
+                ? post.getVersion() : null;
+
         return new Reservation(state, post.getSellerId() == userId ? post.getVersion() : null,
-                showMeeting ? post.getMeetingAt() : null, showMeeting ? post.getMeetingPlace() : null);
+                meetingAt, meetingPlace, meetingVersion, showMeeting && post.isMeetingConfirmedByBuyer());
     }
 
     @Transactional
