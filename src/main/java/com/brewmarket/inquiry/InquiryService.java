@@ -46,7 +46,8 @@ public class InquiryService {
     public record Message(long id, long senderId, String content, InquiryMessage.Kind kind) {}
     public record RoomPage(List<Room> rooms, Long nextBefore, long unreadRoomCount) {}
     public record UpcomingMeeting(long roomId, String title, String counterpartNickname,
-                                  Instant meetingAt, String meetingPlace) {}
+                                  Instant meetingAt, String meetingPlace,
+                                  boolean viewerIsBuyer, boolean meetingConfirmedByBuyer) {}
     public record MeetingCursor(Instant meetingAt, long roomId) {}
     public record UpcomingMeetingPage(List<UpcomingMeeting> meetings, MeetingCursor next) {}
 
@@ -61,7 +62,8 @@ public class InquiryService {
                 afterRoomId == null ? 0 : afterRoomId, PageRequest.of(0, UPCOMING_MEETING_PAGE_SIZE + 1));
         var meetings = rows.stream().limit(UPCOMING_MEETING_PAGE_SIZE)
                 .map(row -> new UpcomingMeeting(row.getRoomId(), row.getTitle(), row.getCounterpartNickname(),
-                        row.getMeetingAt(), row.getMeetingPlace()))
+                        row.getMeetingAt(), row.getMeetingPlace(), row.getBuyerId() == userId,
+                        row.getMeetingConfirmedByBuyer()))
                 .toList();
         MeetingCursor next = null;
         if (rows.size() > UPCOMING_MEETING_PAGE_SIZE) {
@@ -160,7 +162,7 @@ public class InquiryService {
         requireReservationVersion(post, meetingVersion);
 
         if (post.confirmMeetingByBuyer(roomId)) {
-            events.publishEvent(new InquiryUpdates.MeetingConfirmationChanged(roomId));
+            publishRoomChanged(room);
         }
     }
 

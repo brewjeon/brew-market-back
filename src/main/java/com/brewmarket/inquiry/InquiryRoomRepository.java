@@ -17,11 +17,14 @@ interface InquiryRoomRepository extends JpaRepository<InquiryRoom, Long> {
         String getCounterpartNickname();
         Instant getMeetingAt();
         String getMeetingPlace();
+        long getBuyerId();
+        boolean getMeetingConfirmedByBuyer();
     }
 
     @Query("""
             select r.id as roomId, p.title as title, peer.nickname as counterpartNickname,
-                   p.meetingAt as meetingAt, p.meetingPlace as meetingPlace
+                   p.meetingAt as meetingAt, p.meetingPlace as meetingPlace,
+                   r.buyerId as buyerId, p.meetingConfirmedByBuyer as meetingConfirmedByBuyer
             from InquiryRoom r
             join Post p on p.id = r.postId and p.reservationRoomId = r.id
             join User peer on peer.id = case when r.buyerId = :userId then r.sellerId else r.buyerId end
