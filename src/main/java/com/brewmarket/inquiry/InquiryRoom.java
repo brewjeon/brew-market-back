@@ -6,6 +6,8 @@ import jakarta.persistence.*;
 @Entity
 @Table(name = "inquiry_rooms")
 public class InquiryRoom {
+    public enum TradeOutcome { TRADED, NOT_TRADED }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     Long id;
@@ -27,6 +29,10 @@ public class InquiryRoom {
 
     @Column(name = "seller_last_read_id", nullable = false)
     long sellerLastReadId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "buyer_trade_outcome", length = 20)
+    TradeOutcome buyerTradeOutcome;
 
     protected InquiryRoom() {}
 

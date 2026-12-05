@@ -96,18 +96,14 @@ public class InquiryService {
         }
     }
     public record Reservation(ReservationState state, Long version, Instant meetingAt, String meetingPlace,
-                              Long meetingVersion, boolean meetingConfirmedByBuyer, Long buyerCancellationVersion) {}
-
-    private static final Reservation UNAVAILABLE_RESERVATION =
-            new Reservation(ReservationState.UNAVAILABLE, null, null, null, null, false, null);
+                              Long meetingVersion, boolean meetingConfirmedByBuyer, Long buyerCancellationVersion,
+                              boolean canReportTradeOutcome, InquiryRoom.TradeOutcome buyerTradeOutcome) {}
 
     @Transactional(readOnly = true)
     public Reservation reservation(long roomId, long userId) {
         InquiryRoom room = requireParticipant(roomId, userId, false);
-        if (room.postId == null) return UNAVAILABLE_RESERVATION;
-        return postRepository.findByIdAndDeletedAtIsNull(room.postId)
-                .map(post -> toReservation(post, room, userId))
-                .orElse(UNAVAILABLE_RESERVATION);
+        Post post = room.postId == null ? null : postRepository.findByIdAndDeletedAtIsNull(room.postId).orElse(null);
+        return toReservation(post, room, userId);
     }
 
     @Transactional
@@ -175,6 +171,31 @@ public class InquiryService {
         }
     }
 
+    @Transactional
+    public void recordTradeOutcome(long roomId, long userId, InquiryRoom.TradeOutcome outcome) {
+        InquiryRoom room = requireParticipant(roomId, userId, true);
+
+        if (room.buyerId != userId) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "구매자만 거래 결과를 남길 수 있습니다.");
+        }
+
+        if (room.buyerTradeOutcome == outcome) {
+            return;
+        }
+
+        if (room.buyerTradeOutcome != null) {
+            throw new PostReservationConflictException("이미 거래 결과를 남겼습니다.");
+        }
+
+        // 완료된 거래는 다른 방으로 바뀔 수 없어 게시글은 일반 조회만 한다.
+        Post post = room.postId == null ? null : postRepository.findByIdAndDeletedAtIsNull(room.postId).orElse(null);
+        if (post == null || post.getStatus() != PostStatus.COMPLETED || !post.isReservedFor(roomId)) {
+            throw new PostReservationConflictException("이 대화에서 완료된 거래의 결과만 남길 수 있습니다.");
+        }
+
+        room.buyerTradeOutcome = outcome;
+    }
+
     private Post findActivePostForUpdate(long postId) {
         return postRepository.findByIdForUpdate(postId)
                 .filter(post -> post.getDeletedAt() == null)
@@ -199,6 +220,14 @@ public class InquiryService {
     }
 
     private Reservation toReservation(Post post, InquiryRoom room, long userId) {
+        boolean buyer = room.buyerId == userId;
+        InquiryRoom.TradeOutcome tradeOutcome = buyer ? room.buyerTradeOutcome : null;
+
+        if (post == null) {
+            return new Reservation(ReservationState.UNAVAILABLE, null, null, null, null, false, null,
+                    false, tradeOutcome);
+        }
+
         ReservationState state;
         if (post.getStatus() == PostStatus.FOR_SALE) {
             state = ReservationState.AVAILABLE;
@@ -212,13 +241,14 @@ public class InquiryService {
         boolean showMeeting = state == ReservationState.RESERVED_HERE;
         Instant meetingAt = showMeeting ? post.getMeetingAt() : null;
         String meetingPlace = showMeeting ? post.getMeetingPlace() : null;
-        Long meetingVersion = room.buyerId == userId && meetingAt != null && meetingPlace != null
+        Long meetingVersion = buyer && meetingAt != null && meetingPlace != null
                 ? post.getVersion() : null;
-        Long buyerCancellationVersion = showMeeting && room.buyerId == userId ? post.getVersion() : null;
+        Long buyerCancellationVersion = showMeeting && buyer ? post.getVersion() : null;
+        boolean canReportTradeOutcome = buyer && state == ReservationState.COMPLETED_HERE && tradeOutcome == null;
 
         return new Reservation(state, post.getSellerId() == userId ? post.getVersion() : null,
                 meetingAt, meetingPlace, meetingVersion, showMeeting && post.isMeetingConfirmedByBuyer(),
-                buyerCancellationVersion);
+                buyerCancellationVersion, canReportTradeOutcome, tradeOutcome);
     }
 
     @Transactional
