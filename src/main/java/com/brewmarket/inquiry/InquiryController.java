@@ -34,6 +34,7 @@ public class InquiryController {
                                      @NotNull @PositiveOrZero Long version,
                                      Instant meetingAt, String meetingPlace) {}
     public record MeetingConfirmationRequest(@NotNull @PositiveOrZero Long meetingVersion) {}
+    public record TradeOutcomeRequest(@NotNull InquiryRoom.TradeOutcome outcome) {}
 
     @GetMapping("/{id}/reservation")
     public InquiryService.Reservation reservation(@AuthenticationPrincipal BrewOidcUser user,
@@ -54,6 +55,13 @@ public class InquiryController {
     public void confirmMeeting(@AuthenticationPrincipal BrewOidcUser user, @PathVariable("id") long id,
                                @Valid @RequestBody MeetingConfirmationRequest request) {
         service.confirmMeeting(id, userId(user), request.meetingVersion());
+    }
+
+    @PutMapping("/{id}/reservation/trade-outcome")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void recordTradeOutcome(@AuthenticationPrincipal BrewOidcUser user, @PathVariable("id") long id,
+                                   @Valid @RequestBody TradeOutcomeRequest request) {
+        service.recordTradeOutcome(id, userId(user), request.outcome());
     }
 
     @GetMapping(value = "/{id}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
