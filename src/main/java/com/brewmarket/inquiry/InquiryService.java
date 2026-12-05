@@ -17,7 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class InquiryService {
-    private static final int UPCOMING_MEETING_PAGE_SIZE = 10;
+    private static final int MEETING_PAGE_SIZE = 10;
     private static final int MAX_MEETING_PLACE_LENGTH = 200;
     private static final Instant MAX_MEETING_AT = Instant.parse("9999-12-31T23:59:59Z");
 
@@ -45,32 +45,41 @@ public class InquiryService {
                        long lastMessageId, boolean unread, long unreadCount, boolean reservationConfirmed) {}
     public record Message(long id, long senderId, String content, InquiryMessage.Kind kind) {}
     public record RoomPage(List<Room> rooms, Long nextBefore, long unreadRoomCount) {}
-    public record UpcomingMeeting(long roomId, String title, String counterpartNickname,
-                                  Instant meetingAt, String meetingPlace,
-                                  boolean viewerIsBuyer, boolean meetingConfirmedByBuyer) {}
+    public record Meeting(long roomId, String title, String counterpartNickname, Instant meetingAt, String meetingPlace,
+                          boolean viewerIsBuyer, boolean meetingConfirmedByBuyer) {}
     public record MeetingCursor(Instant meetingAt, long roomId) {}
-    public record UpcomingMeetingPage(List<UpcomingMeeting> meetings, MeetingCursor next) {}
+    public record MeetingPage(List<Meeting> meetings, MeetingCursor next) {}
+    public enum MeetingView { UPCOMING, UNRESOLVED }
 
     @Transactional(readOnly = true)
-    public UpcomingMeetingPage upcomingMeetings(long userId, Instant after, Long afterRoomId) {
-        if ((after == null) != (afterRoomId == null) || (afterRoomId != null && afterRoomId <= 0)) {
+    public MeetingPage meetings(long userId, MeetingView view, Instant cursorTime, Long cursorRoomId) {
+        if ((cursorTime == null) != (cursorRoomId == null) || (cursorRoomId != null && cursorRoomId <= 0)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "약속 조회 기준이 올바르지 않습니다.");
         }
 
         Instant now = Instant.now();
-        var rows = roomRepository.findUpcomingMeetings(userId, now, after == null ? now : after,
-                afterRoomId == null ? 0 : afterRoomId, PageRequest.of(0, UPCOMING_MEETING_PAGE_SIZE + 1));
-        var meetings = rows.stream().limit(UPCOMING_MEETING_PAGE_SIZE)
-                .map(row -> new UpcomingMeeting(row.getRoomId(), row.getTitle(), row.getCounterpartNickname(),
+        Instant cutoff = cursorTime == null ? now : cursorTime;
+        long roomId = cursorRoomId == null ? 0 : cursorRoomId;
+        var page = PageRequest.of(0, MEETING_PAGE_SIZE + 1);
+        var rows = switch (view) {
+            case UPCOMING -> roomRepository.findUpcomingMeetings(userId, now, cutoff, roomId, page);
+            case UNRESOLVED -> roomRepository.findUnresolvedMeetings(userId, now, cutoff, roomId, page);
+        };
+
+        var meetings = rows.stream().limit(MEETING_PAGE_SIZE)
+                .map(row -> new Meeting(row.getRoomId(), row.getTitle(), row.getCounterpartNickname(),
                         row.getMeetingAt(), row.getMeetingPlace(), row.getBuyerId() == userId,
                         row.getMeetingConfirmedByBuyer()))
                 .toList();
+
         MeetingCursor next = null;
-        if (rows.size() > UPCOMING_MEETING_PAGE_SIZE) {
-            UpcomingMeeting last = meetings.getLast();
+
+        if (rows.size() > MEETING_PAGE_SIZE) {
+            Meeting last = meetings.getLast();
             next = new MeetingCursor(last.meetingAt(), last.roomId());
         }
-        return new UpcomingMeetingPage(meetings, next);
+
+        return new MeetingPage(meetings, next);
     }
 
     public enum ReservationState { AVAILABLE, RESERVED_HERE, RESERVED_ELSEWHERE, LEGACY_RESERVED, COMPLETED_HERE, COMPLETED, UNAVAILABLE }
