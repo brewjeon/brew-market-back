@@ -11,7 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 interface InquiryRoomRepository extends JpaRepository<InquiryRoom, Long> {
-    interface UpcomingMeeting {
+    interface MeetingRow {
         long getRoomId();
         String getTitle();
         String getCounterpartNickname();
@@ -21,7 +21,7 @@ interface InquiryRoomRepository extends JpaRepository<InquiryRoom, Long> {
         boolean getMeetingConfirmedByBuyer();
     }
 
-    @Query("""
+    String RESERVED_MEETING_ROWS = """
             select r.id as roomId, p.title as title, peer.nickname as counterpartNickname,
                    p.meetingAt as meetingAt, p.meetingPlace as meetingPlace,
                    r.buyerId as buyerId, p.meetingConfirmedByBuyer as meetingConfirmedByBuyer
@@ -31,13 +31,27 @@ interface InquiryRoomRepository extends JpaRepository<InquiryRoom, Long> {
             where (r.buyerId = :userId or r.sellerId = :userId)
               and p.deletedAt is null
               and p.status = com.brewmarket.post.PostStatus.RESERVED
-              and p.meetingAt > :now and p.meetingPlace is not null
+              and p.meetingPlace is not null
+            """;
+
+    @Query(RESERVED_MEETING_ROWS + """
+              and p.meetingAt > :now
               and (p.meetingAt > :after or (p.meetingAt = :after and r.id > :afterRoomId))
             order by p.meetingAt asc, r.id asc
             """)
-    List<UpcomingMeeting> findUpcomingMeetings(@Param("userId") long userId, @Param("now") Instant now,
-                                               @Param("after") Instant after, @Param("afterRoomId") long afterRoomId,
-                                               Pageable pageable);
+    List<MeetingRow> findUpcomingMeetings(@Param("userId") long userId, @Param("now") Instant now,
+                                          @Param("after") Instant after, @Param("afterRoomId") long afterRoomId,
+                                          Pageable pageable);
+
+    @Query(RESERVED_MEETING_ROWS + """
+              and p.meetingAt <= :now
+              and (:beforeRoomId = 0 or p.meetingAt < :before
+                   or (p.meetingAt = :before and r.id < :beforeRoomId))
+            order by p.meetingAt desc, r.id desc
+            """)
+    List<MeetingRow> findUnresolvedMeetings(@Param("userId") long userId, @Param("now") Instant now,
+                                            @Param("before") Instant before, @Param("beforeRoomId") long beforeRoomId,
+                                            Pageable pageable);
 
     String PARTICIPANT_QUERY = """
             select r from InquiryRoom r

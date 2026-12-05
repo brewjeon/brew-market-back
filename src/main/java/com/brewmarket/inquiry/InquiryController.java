@@ -106,10 +106,17 @@ public class InquiryController {
     public record ExistingRoomResponse(Long roomId) {}
 
     @GetMapping("/upcoming-meetings")
-    public InquiryService.UpcomingMeetingPage upcomingMeetings(@AuthenticationPrincipal BrewOidcUser user,
+    public InquiryService.MeetingPage upcomingMeetings(@AuthenticationPrincipal BrewOidcUser user,
             @RequestParam(name = "after", required = false) Instant after,
             @RequestParam(name = "afterRoomId", required = false) Long afterRoomId) {
-        return service.upcomingMeetings(userId(user), after, afterRoomId);
+        return service.meetings(userId(user), InquiryService.MeetingView.UPCOMING, after, afterRoomId);
+    }
+
+    @GetMapping("/unresolved-meetings")
+    public InquiryService.MeetingPage unresolvedMeetings(@AuthenticationPrincipal BrewOidcUser user,
+            @RequestParam(name = "before", required = false) Instant before,
+            @RequestParam(name = "beforeRoomId", required = false) Long beforeRoomId) {
+        return service.meetings(userId(user), InquiryService.MeetingView.UNRESOLVED, before, beforeRoomId);
     }
 
     @GetMapping
