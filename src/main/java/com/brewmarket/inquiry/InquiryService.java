@@ -141,6 +141,11 @@ public class InquiryService {
 
         // 일반 메시지와 같은 방 잠금으로 메시지 번호와 읽음 위치의 순서를 유지한다.
         InquiryRoom lockedRoom = requireParticipant(roomId, userId, true);
+
+        if (action == ReservationAction.COMPLETE) {
+            lockedRoom.tradeCompletedHere = true;
+        }
+
         String historyMessage = buyerCancellation ? "구매자가 예약을 취소했습니다." : action.historyMessage;
         messageRepository.save(
                 new InquiryMessage(lockedRoom, userId, historyMessage, InquiryMessage.Kind.SYSTEM)
@@ -187,9 +192,7 @@ public class InquiryService {
             throw new PostReservationConflictException("이미 거래 결과를 남겼습니다.");
         }
 
-        // 완료된 거래는 다른 방으로 바뀔 수 없어 게시글은 일반 조회만 한다.
-        Post post = room.postId == null ? null : postRepository.findByIdAndDeletedAtIsNull(room.postId).orElse(null);
-        if (post == null || post.getStatus() != PostStatus.COMPLETED || !post.isReservedFor(roomId)) {
+        if (!room.tradeCompletedHere) {
             throw new PostReservationConflictException("이 대화에서 완료된 거래의 결과만 남길 수 있습니다.");
         }
 
@@ -222,10 +225,11 @@ public class InquiryService {
     private Reservation toReservation(Post post, InquiryRoom room, long userId) {
         boolean buyer = room.buyerId == userId;
         InquiryRoom.TradeOutcome tradeOutcome = buyer ? room.buyerTradeOutcome : null;
+        boolean canReportTradeOutcome = buyer && room.tradeCompletedHere && tradeOutcome == null;
 
         if (post == null) {
             return new Reservation(ReservationState.UNAVAILABLE, null, null, null, null, false, null,
-                    false, tradeOutcome);
+                    canReportTradeOutcome, tradeOutcome);
         }
 
         ReservationState state;
@@ -244,7 +248,6 @@ public class InquiryService {
         Long meetingVersion = buyer && meetingAt != null && meetingPlace != null
                 ? post.getVersion() : null;
         Long buyerCancellationVersion = showMeeting && buyer ? post.getVersion() : null;
-        boolean canReportTradeOutcome = buyer && state == ReservationState.COMPLETED_HERE && tradeOutcome == null;
 
         return new Reservation(state, post.getSellerId() == userId ? post.getVersion() : null,
                 meetingAt, meetingPlace, meetingVersion, showMeeting && post.isMeetingConfirmedByBuyer(),

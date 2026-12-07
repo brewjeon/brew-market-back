@@ -46,6 +46,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -205,6 +206,53 @@ class PostUpdateTest {
                 .andExpect(status().isNoContent());
         assertEquals(InquiryService.ReservationState.UNAVAILABLE,
                 inquiries.reservation(winner, seller.getId()).state());
+    }
+
+    @Test
+    void onlyTheCompletedRoomBuyerCanReportTradeAfterPostDeletion() throws Exception {
+        long buyer = userRepository.saveAndFlush(new User(UUID.randomUUID() + "@example.com", "거래 구매자")).getId();
+        long otherBuyer = userRepository.saveAndFlush(new User(UUID.randomUUID() + "@example.com", "문의 구매자")).getId();
+        long room = inquiries.inquire(original.getId(), buyer, "구매하고 싶어요.");
+        long otherRoom = inquiries.inquire(original.getId(), otherBuyer, "거래 가능할까요?");
+
+        long version = inquiries.reservation(room, seller.getId()).version();
+        mockMvc.perform(reservationChange(room, seller.getId(), "CONFIRM", version))
+                .andExpect(status().isNoContent());
+        long reservedVersion = inquiries.reservation(room, seller.getId()).version();
+        mockMvc.perform(reservationChange(room, seller.getId(), "COMPLETE", reservedVersion))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(delete("/posts/{id}", original.getId())
+                        .with(oidcLogin().oidcUser(authenticatedUser(seller.getId())))
+                        .with(csrf()))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/inquiries/{id}/reservation", room)
+                        .with(oidcLogin().oidcUser(authenticatedUser(buyer))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canReportTradeOutcome").value(true));
+        mockMvc.perform(put("/inquiries/{id}/reservation/trade-outcome", otherRoom)
+                        .with(oidcLogin().oidcUser(authenticatedUser(otherBuyer)))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"outcome":"TRADED"}
+                                """))
+                .andExpect(status().isConflict());
+        mockMvc.perform(put("/inquiries/{id}/reservation/trade-outcome", room)
+                        .with(oidcLogin().oidcUser(authenticatedUser(buyer)))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"outcome":"TRADED"}
+                                """))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/inquiries/{id}/reservation", room)
+                        .with(oidcLogin().oidcUser(authenticatedUser(buyer))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canReportTradeOutcome").value(false))
+                .andExpect(jsonPath("$.buyerTradeOutcome").value("TRADED"));
+        assertFalse(inquiries.reservation(room, seller.getId()).canReportTradeOutcome());
     }
 
     @Test
