@@ -30,6 +30,9 @@ public class InquiryRoom {
     @Column(name = "seller_last_read_id", nullable = false)
     long sellerLastReadId;
 
+    @Column(name = "trade_completed_here", nullable = false)
+    boolean tradeCompletedHere;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "buyer_trade_outcome", length = 20)
     TradeOutcome buyerTradeOutcome;
