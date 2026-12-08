@@ -79,9 +79,10 @@ public class PostController {
             @RequestParam(value = "beforeTime", required = false) Instant beforeTime,
             @RequestParam(value = "beforeId", required = false) Long beforeId,
             @RequestParam(value = "keyword", defaultValue = "") String keyword,
-            @RequestParam(value = "neighborhoodId", required = false) Long neighborhoodId
+            @RequestParam(value = "neighborhoodId", required = false) Long neighborhoodId,
+            @RequestParam(value = "forSaleOnly", defaultValue = "false") boolean forSaleOnly
     ) {
-        return postService.findPage(beforeTime, beforeId, keyword, neighborhoodId);
+        return postService.findPage(beforeTime, beforeId, keyword, neighborhoodId, forSaleOnly);
     }
 
     @GetMapping("/mine")

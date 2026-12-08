@@ -17,11 +17,13 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             select p from Post p where p.deletedAt is null
             and (:keyword = '' or locate(lower(:keyword), lower(p.title)) > 0)
             and (:neighborhoodId is null or p.neighborhoodId = :neighborhoodId)
+            and (:forSaleOnly = false or p.status = com.brewmarket.post.PostStatus.FOR_SALE)
             order by p.createdAt desc, p.id desc
             """)
     List<Post> findFirstPage(
             @Param("keyword") String keyword,
             @Param("neighborhoodId") Long neighborhoodId,
+            @Param("forSaleOnly") boolean forSaleOnly,
             Pageable pageable
     );
 
@@ -29,12 +31,14 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             select p from Post p where p.deletedAt is null
             and (:keyword = '' or locate(lower(:keyword), lower(p.title)) > 0)
             and (:neighborhoodId is null or p.neighborhoodId = :neighborhoodId)
+            and (:forSaleOnly = false or p.status = com.brewmarket.post.PostStatus.FOR_SALE)
             and (p.createdAt < :beforeTime or (p.createdAt = :beforeTime and p.id < :beforeId))
             order by p.createdAt desc, p.id desc
             """)
     List<Post> findNextPage(
             @Param("keyword") String keyword,
             @Param("neighborhoodId") Long neighborhoodId,
+            @Param("forSaleOnly") boolean forSaleOnly,
             @Param("beforeTime") Instant beforeTime,
             @Param("beforeId") Long beforeId,
             Pageable pageable
