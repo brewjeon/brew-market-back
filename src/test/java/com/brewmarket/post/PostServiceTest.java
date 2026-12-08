@@ -143,6 +143,39 @@ class PostServiceTest {
     }
 
     @Test
+    void keepsOnlyForSalePostsOnTheFirstAndNextSearchPages() {
+        User seller = userRepository.saveAndFlush(new User("for-sale-search@example.com", "판매 상태 검색 판매자"));
+        String keyword = "자전거";
+
+        Post reserved = new Post(seller.getId(), "자전거 예약 중", "설명", 1000L);
+        reserved.changeStatus(PostStatus.RESERVED);
+        postRepository.saveAndFlush(reserved);
+        Post oldestForSale = postRepository.saveAndFlush(new Post(seller.getId(), "자전거 첫 게시글", "설명", 1000L));
+
+        for (int i = 0; i < 20; i++) {
+            postRepository.saveAndFlush(new Post(seller.getId(), "자전거 " + i, "설명", 1000L));
+        }
+
+        Post completed = new Post(seller.getId(), "자전거 거래 완료", "설명", 1000L);
+        completed.changeStatus(PostStatus.COMPLETED);
+        postRepository.saveAndFlush(completed);
+        entityManager.clear();
+
+        var first = postService.findPage(null, null, keyword, null, true);
+        assertEquals(20, first.items().size());
+        assertEquals(true, first.hasNext());
+        assertEquals(java.util.Set.of(PostStatus.FOR_SALE),
+                first.items().stream().map(PostSummaryResponse::status).collect(java.util.stream.Collectors.toSet()));
+
+        var next = postService.findPage(first.nextCreatedAt(), first.nextId(), keyword, null, true);
+        assertEquals(java.util.List.of(oldestForSale.getId()), next.items().stream().map(PostSummaryResponse::id).toList());
+        assertFalse(next.hasNext());
+
+        var unfiltered = postService.findPage(null, null, keyword);
+        assertEquals(completed.getId(), unfiltered.items().getFirst().id());
+    }
+
+    @Test
     void pagesWithoutDuplicatesEvenWhenCursorPostIsDeleted() {
         User seller = userRepository.saveAndFlush(new User("paging@example.com", "목록판매자"));
         // 같은 트랜잭션의 생성 시각이 같아도 번호로 순서를 구분한다.
