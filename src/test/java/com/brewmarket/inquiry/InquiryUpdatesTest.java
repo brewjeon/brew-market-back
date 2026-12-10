@@ -3,6 +3,7 @@ package com.brewmarket.inquiry;
 import com.brewmarket.auth.AuthenticatedUser;
 import com.brewmarket.auth.BrewOidcUser;
 import com.brewmarket.post.PostService;
+import com.brewmarket.post.PostStatus;
 import com.brewmarket.user.User;
 import com.brewmarket.user.UserRepository;
 import java.time.Instant;
@@ -25,10 +26,12 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -80,6 +83,37 @@ class InquiryUpdatesTest {
 
     private long createUser() {
         return users.save(new User(UUID.randomUUID() + "@example.com", "테스트 회원")).getId();
+    }
+
+    @Test
+    void blocksNewInquiriesOnCompletedPostsAndKeepsExistingRoomsUsable() throws Exception {
+        long sellerId = createUser();
+        long buyerId = createUser();
+        long newBuyerId = createUser();
+        long postId = posts.create(sellerId, "머그컵", "판매합니다", 1000L);
+        long roomId = inquiries.inquire(postId, buyerId, "판매 중인가요?");
+        String message = """
+                {"postId":%d,"content":"추가로 문의합니다."}
+                """.formatted(postId);
+
+        assertNull(inquiries.findRoom(postId, newBuyerId));
+        posts.changeStatus(postId, sellerId, PostStatus.COMPLETED);
+
+        mockMvc.perform(post("/inquiries").with(oidcLogin().oidcUser(member(newBuyerId))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(message))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("POST_STATUS_CONFLICT"))
+                .andExpect(jsonPath("$.message").value("거래가 완료된 게시글에는 새 문의를 보낼 수 없습니다."));
+        assertNull(inquiries.findRoom(postId, newBuyerId));
+
+        mockMvc.perform(get("/inquiries/by-post/{postId}", postId).with(oidcLogin().oidcUser(member(buyerId))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.roomId").value(roomId));
+        mockMvc.perform(post("/inquiries").with(oidcLogin().oidcUser(member(buyerId))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(message))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.roomId").value(roomId));
+        assertEquals("추가로 문의합니다.", inquiries.messages(roomId, buyerId).getLast().content());
     }
 
     @Test
