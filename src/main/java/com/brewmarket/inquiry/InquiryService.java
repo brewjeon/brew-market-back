@@ -4,6 +4,7 @@ import com.brewmarket.post.Post;
 import com.brewmarket.post.PostRepository;
 import com.brewmarket.post.PostReservationConflictException;
 import com.brewmarket.post.PostStatus;
+import com.brewmarket.post.PostStatusConflictException;
 import java.time.Instant;
 import java.util.List;
 import java.util.HashMap;
@@ -269,7 +270,13 @@ public class InquiryService {
         }
 
         InquiryRoom room = roomRepository.findByPostIdAndBuyerId(postId, buyerId)
-                .orElseGet(() -> roomRepository.save(new InquiryRoom(post, buyerId)));
+                .orElseGet(() -> {
+                    if (post.getStatus() == PostStatus.COMPLETED) {
+                        throw new PostStatusConflictException("거래가 완료된 게시글에는 새 문의를 보낼 수 없습니다.");
+                    }
+
+                    return roomRepository.save(new InquiryRoom(post, buyerId));
+                });
         messageRepository.save(new InquiryMessage(room, buyerId, content));
         publishRoomChanged(room);
         return room.id;
