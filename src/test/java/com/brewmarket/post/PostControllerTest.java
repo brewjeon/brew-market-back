@@ -53,7 +53,7 @@ class PostControllerTest {
         verifyNoInteractions(postService);
 
         when(postService.findMine(42L, null, null))
-                .thenReturn(new PostPageResponse(java.util.List.of(), false, null, null));
+                .thenReturn(new PostPageResponse(java.util.List.of(), false, null, null, null));
         mockMvc.perform(get("/posts/mine").param("sellerId", "99")
                         .with(oidcLogin().oidcUser(authenticatedUser(42L))))
                 .andExpect(status().isOk())

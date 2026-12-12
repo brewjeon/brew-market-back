@@ -18,27 +18,24 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             and (:keyword = '' or locate(lower(:keyword), lower(p.title)) > 0)
             and (:neighborhoodId is null or p.neighborhoodId = :neighborhoodId)
             and (:forSaleOnly = false or p.status = com.brewmarket.post.PostStatus.FOR_SALE)
-            order by p.createdAt desc, p.id desc
+            and (:minPrice is null or p.price >= :minPrice)
+            and (:maxPrice is null or p.price <= :maxPrice)
+            and (:firstPage = true
+                 or (:priceAscending = true and p.price > :beforePrice)
+                 or (:priceDescending = true and p.price < :beforePrice)
+                 or (((:priceAscending = false and :priceDescending = false) or p.price = :beforePrice)
+                     and (p.createdAt < :beforeTime or (p.createdAt = :beforeTime and p.id < :beforeId))))
             """)
-    List<Post> findFirstPage(
+    List<Post> searchPage(
             @Param("keyword") String keyword,
             @Param("neighborhoodId") Long neighborhoodId,
             @Param("forSaleOnly") boolean forSaleOnly,
-            Pageable pageable
-    );
-
-    @Query("""
-            select p from Post p where p.deletedAt is null
-            and (:keyword = '' or locate(lower(:keyword), lower(p.title)) > 0)
-            and (:neighborhoodId is null or p.neighborhoodId = :neighborhoodId)
-            and (:forSaleOnly = false or p.status = com.brewmarket.post.PostStatus.FOR_SALE)
-            and (p.createdAt < :beforeTime or (p.createdAt = :beforeTime and p.id < :beforeId))
-            order by p.createdAt desc, p.id desc
-            """)
-    List<Post> findNextPage(
-            @Param("keyword") String keyword,
-            @Param("neighborhoodId") Long neighborhoodId,
-            @Param("forSaleOnly") boolean forSaleOnly,
+            @Param("minPrice") Long minPrice,
+            @Param("maxPrice") Long maxPrice,
+            @Param("priceAscending") boolean priceAscending,
+            @Param("priceDescending") boolean priceDescending,
+            @Param("firstPage") boolean firstPage,
+            @Param("beforePrice") Long beforePrice,
             @Param("beforeTime") Instant beforeTime,
             @Param("beforeId") Long beforeId,
             Pageable pageable
