@@ -6,6 +6,7 @@ import com.brewmarket.neighborhood.NeighborhoodService;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import com.brewmarket.user.UserRepository;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,6 +45,12 @@ public class PostService {
     @Transactional(readOnly = true)
     public PostPageResponse findPage(Instant beforeTime, Long beforeId, String keyword, Long neighborhoodId,
                                      boolean forSaleOnly) {
+        return findPage(beforeTime, beforeId, keyword, neighborhoodId, forSaleOnly, null, null, PostSort.NEWEST, null);
+    }
+
+    @Transactional(readOnly = true)
+    public PostPageResponse findPage(Instant beforeTime, Long beforeId, String keyword, Long neighborhoodId,
+                                     boolean forSaleOnly, Long minPrice, Long maxPrice, PostSort sort, Long beforePrice) {
         String query = keyword == null ? "" : keyword.strip();
 
         if (query.length() > 100 || (neighborhoodId != null && neighborhoodId <= 0)) {
@@ -52,11 +59,28 @@ public class PostService {
 
         validateCursor(beforeTime, beforeId);
 
+        boolean priceAscending = sort == PostSort.PRICE_ASC;
+        boolean priceDescending = sort == PostSort.PRICE_DESC;
+        boolean firstPage = beforeTime == null;
+
+        if ((minPrice != null && minPrice < 0) || (maxPrice != null && maxPrice < 0)
+                || (minPrice != null && maxPrice != null && minPrice > maxPrice)
+                || ((beforePrice != null) != (!firstPage && (priceAscending || priceDescending)))
+                || (beforePrice != null && beforePrice < 0)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+
+        Sort newest = Sort.by(Sort.Direction.DESC, "createdAt", "id");
+        Sort ordering = switch (sort) {
+            case NEWEST -> newest;
+            case PRICE_ASC -> Sort.by("price").and(newest);
+            case PRICE_DESC -> Sort.by(Sort.Direction.DESC, "price").and(newest);
+        };
+
         // 한 건을 더 읽어 다음 목록 존재 여부를 판단한다.
-        PageRequest pageRequest = PageRequest.of(0, 21);
-        List<Post> rows = beforeTime == null
-                ? postRepository.findFirstPage(query, neighborhoodId, forSaleOnly, pageRequest)
-                : postRepository.findNextPage(query, neighborhoodId, forSaleOnly, beforeTime, beforeId, pageRequest);
+        PageRequest pageRequest = PageRequest.of(0, 21, ordering);
+        List<Post> rows = postRepository.searchPage(query, neighborhoodId, forSaleOnly, minPrice, maxPrice,
+                priceAscending, priceDescending, firstPage, beforePrice, beforeTime, beforeId, pageRequest);
 
         return toPage(rows);
     }
@@ -87,7 +111,8 @@ public class PostService {
                 visible.stream().map(PostSummaryResponse::from).toList(),
                 hasNext,
                 last == null ? null : last.getCreatedAt(),
-                last == null ? null : last.getId()
+                last == null ? null : last.getId(),
+                last == null ? null : last.getPrice().toString()
         );
     }
 

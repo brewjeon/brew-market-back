@@ -80,9 +80,14 @@ public class PostController {
             @RequestParam(value = "beforeId", required = false) Long beforeId,
             @RequestParam(value = "keyword", defaultValue = "") String keyword,
             @RequestParam(value = "neighborhoodId", required = false) Long neighborhoodId,
-            @RequestParam(value = "forSaleOnly", defaultValue = "false") boolean forSaleOnly
+            @RequestParam(value = "forSaleOnly", defaultValue = "false") boolean forSaleOnly,
+            @RequestParam(value = "minPrice", required = false) Long minPrice,
+            @RequestParam(value = "maxPrice", required = false) Long maxPrice,
+            @RequestParam(value = "sort", defaultValue = "NEWEST") PostSort sort,
+            @RequestParam(value = "beforePrice", required = false) Long beforePrice
     ) {
-        return postService.findPage(beforeTime, beforeId, keyword, neighborhoodId, forSaleOnly);
+        return postService.findPage(beforeTime, beforeId, keyword, neighborhoodId, forSaleOnly,
+                minPrice, maxPrice, sort, beforePrice);
     }
 
     @GetMapping("/mine")

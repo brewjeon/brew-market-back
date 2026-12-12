@@ -176,6 +176,35 @@ class PostServiceTest {
     }
 
     @Test
+    void priceSearchKeepsEqualPricePostsAcrossThePageBoundary() {
+        User seller = userRepository.saveAndFlush(new User("price-search@example.com", "가격 검색 판매자"));
+        String keyword = "가격검색 머그컵";
+        postRepository.saveAndFlush(new Post(seller.getId(), keyword, "예산 미만", 500L));
+        postRepository.saveAndFlush(new Post(seller.getId(), keyword, "예산 초과", 3500L));
+        Post cheapest = postRepository.saveAndFlush(new Post(seller.getId(), keyword, "하한", 1000L));
+        for (int i = 0; i < 21; i++) {
+            postRepository.saveAndFlush(new Post(seller.getId(), keyword, "동일 가격", 2000L));
+        }
+        Post dearest = postRepository.saveAndFlush(new Post(seller.getId(), keyword, "상한", 3000L));
+        entityManager.clear();
+
+        for (PostSort sort : java.util.List.of(PostSort.PRICE_ASC, PostSort.PRICE_DESC)) {
+            var first = postService.findPage(null, null, keyword, null, true, 1000L, 3000L, sort, null);
+            var next = postService.findPage(first.nextCreatedAt(), first.nextId(), keyword, null, true,
+                    1000L, 3000L, sort, Long.valueOf(first.nextPrice()));
+
+            assertEquals(20, first.items().size());
+            assertEquals("2000", first.nextPrice());
+            assertEquals(sort == PostSort.PRICE_ASC ? cheapest.getId() : dearest.getId(), first.items().getFirst().id());
+            assertEquals(sort == PostSort.PRICE_ASC ? dearest.getId() : cheapest.getId(), next.items().getLast().id());
+            assertEquals(3, next.items().size());
+            assertFalse(next.hasNext());
+            assertEquals(23, java.util.stream.Stream.concat(first.items().stream(), next.items().stream())
+                    .map(PostSummaryResponse::id).distinct().count());
+        }
+    }
+
+    @Test
     void pagesWithoutDuplicatesEvenWhenCursorPostIsDeleted() {
         User seller = userRepository.saveAndFlush(new User("paging@example.com", "목록판매자"));
         // 같은 트랜잭션의 생성 시각이 같아도 번호로 순서를 구분한다.
