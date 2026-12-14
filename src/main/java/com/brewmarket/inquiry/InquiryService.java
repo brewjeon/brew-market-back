@@ -358,6 +358,11 @@ public class InquiryService {
         events.publishEvent(new InquiryUpdates.RoomChanged(room.id, room.buyerId, room.sellerId));
     }
 
+    @Transactional(readOnly = true)
+    public void requireRoomParticipant(long roomId, long userId) {
+        requireParticipant(roomId, userId, false);
+    }
+
     private InquiryRoom requireParticipant(long roomId, long userId, boolean forUpdate) {
         var room = forUpdate
                 ? roomRepository.findParticipantRoomForUpdate(roomId, userId)
