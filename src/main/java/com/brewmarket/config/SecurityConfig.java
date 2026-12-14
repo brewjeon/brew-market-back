@@ -46,6 +46,7 @@ public class SecurityConfig {
                         .requestMatchers("/inquiries", "/inquiries/**").authenticated()
                         .requestMatchers("/favorites", "/favorites/**").authenticated()
                         .requestMatchers(HttpMethod.POST, "/reports/**").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/reports/mine").authenticated()
                         .requestMatchers(HttpMethod.GET, "/neighborhoods").permitAll()
                         .requestMatchers("/neighborhoods/**").authenticated()
 

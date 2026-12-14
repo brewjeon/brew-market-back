@@ -92,6 +92,41 @@ class InquiryUpdatesTest {
     }
 
     @Test
+    void listsOnlyTheSignedInReportersHistoryAcrossPages() throws Exception {
+        long reporter = createUser();
+        long otherReporter = createUser();
+        jdbc.sql("""
+                INSERT INTO brew_market.trade_reports (reporter_id, target_type, target_id, reason)
+                SELECT :reporter, 'POST', n, 'SPAM' FROM generate_series(1, 21) AS n ORDER BY n
+                """).param("reporter", reporter).update();
+        jdbc.sql("""
+                INSERT INTO brew_market.trade_reports (reporter_id, target_type, target_id, reason)
+                VALUES (:reporter, 'ROOM', 1, 'ABUSE')
+                """).param("reporter", otherReporter).update();
+
+        mockMvc.perform(get("/reports/mine")).andExpect(status().isUnauthorized());
+        var first = mockMvc.perform(get("/reports/mine").param("reporterId", Long.toString(otherReporter))
+                        .with(oidcLogin().oidcUser(member(reporter))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(20))
+                .andExpect(jsonPath("$.items[0].targetId").value("21"))
+                .andExpect(jsonPath("$.items[19].targetId").value("2"))
+                .andReturn();
+        var body = com.jayway.jsonpath.JsonPath.parse(first.getResponse().getContentAsString());
+        String beforeTime = body.read("$.nextBeforeTime");
+        String beforeId = body.read("$.nextBeforeId");
+
+        mockMvc.perform(get("/reports/mine").param("beforeTime", beforeTime).param("beforeId", beforeId)
+                        .with(oidcLogin().oidcUser(member(reporter))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].targetId").value("1"));
+        mockMvc.perform(get("/reports/mine").param("beforeId", beforeId)
+                        .with(oidcLogin().oidcUser(member(reporter))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void sendsUpdatesForNewMessagesAndReadProgressOnlyToRoomParticipants() throws Exception {
         long sellerId = createUser();
         long buyerId = createUser();
