@@ -16,6 +16,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
@@ -50,6 +51,45 @@ class InquiryUpdatesTest {
     @Autowired private UserRepository users;
     @Autowired private PostService posts;
     @Autowired private InquiryService inquiries;
+    @Autowired private JdbcClient jdbc;
+
+    @Test
+    void acceptsReportsOnceAndRejectsRoomReportsFromNonParticipants() throws Exception {
+        long seller = createUser();
+        long buyer = createUser();
+        long outsider = createUser();
+        long postId = posts.create(seller, "신고 테스트 물품", "설명", 1000L);
+        long roomId = inquiries.inquire(postId, buyer, "구매 문의");
+        String reason = "{\"reason\":\"FRAUD\"}";
+
+        mockMvc.perform(post("/reports/POST/{id}", postId).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(reason))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/reports/POST/{id}", postId).with(oidcLogin().oidcUser(member(seller))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(reason))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/reports/ROOM/{id}", roomId).with(oidcLogin().oidcUser(member(outsider))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(reason))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/reports/POST/{id}", postId).with(oidcLogin().oidcUser(member(buyer))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mockMvc.perform(post("/reports/POST/{id}", postId).with(oidcLogin().oidcUser(member(buyer))).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON).content(reason))
+                    .andExpect(status().isNoContent());
+            mockMvc.perform(post("/reports/ROOM/{id}", roomId).with(oidcLogin().oidcUser(member(buyer))).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON).content(reason))
+                    .andExpect(status().isNoContent());
+        }
+
+        var reportedTypes = jdbc.sql("select target_type from brew_market.trade_reports where reporter_id = :buyer order by target_type")
+                .param("buyer", buyer).query(String.class).list();
+        assertEquals(List.of("POST", "ROOM"), reportedTypes);
+        assertEquals(0L, jdbc.sql("select count(*) from brew_market.trade_reports where reporter_id = :outsider")
+                .param("outsider", outsider).query(Long.class).single());
+    }
 
     @Test
     void sendsUpdatesForNewMessagesAndReadProgressOnlyToRoomParticipants() throws Exception {
