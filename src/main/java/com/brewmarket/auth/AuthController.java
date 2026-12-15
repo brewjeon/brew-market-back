@@ -1,5 +1,6 @@
 package com.brewmarket.auth;
 
+import com.brewmarket.report.ReportOperatorAccess;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -11,9 +12,14 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/auth")
 public class AuthController {
+    private final ReportOperatorAccess reportOperators;
+
+    AuthController(ReportOperatorAccess reportOperators) {
+        this.reportOperators = reportOperators;
+    }
 
     @GetMapping("/me")
-    public AuthenticatedUser me(
+    public MemberResponse me(
             @AuthenticationPrincipal BrewOidcUser user
     ) {
         // 예상한 인증 사용자 정보가 없으면 거부
@@ -21,9 +27,10 @@ public class AuthController {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         }
 
-        // 회원 번호만 응답하고 인증 토큰 등은 노출하지 않음
-        return new AuthenticatedUser(user.getUserId());
+        return new MemberResponse(user.getUserId(), reportOperators.canReview(user.getUserId()));
     }
+
+    public record MemberResponse(Long userId, boolean reportOperator) {}
 
     // 로그인한 화면에서 로그아웃 요청에 사용할 CSRF 토큰 조회
     @GetMapping("/csrf")

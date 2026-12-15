@@ -7,6 +7,7 @@ import java.time.Instant;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -18,9 +19,11 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 public class ReportController {
     private final ReportService reports;
+    private final ReportOperatorAccess operators;
 
-    ReportController(ReportService reports) {
+    ReportController(ReportService reports, ReportOperatorAccess operators) {
         this.reports = reports;
+        this.operators = operators;
     }
 
     @GetMapping("/reports/mine")
@@ -44,4 +47,23 @@ public class ReportController {
     }
 
     public record ReportRequest(@NotNull ReportService.Reason reason) {}
+
+    @GetMapping("/reports/operator")
+    public ReportService.ReportPage queue(@AuthenticationPrincipal BrewOidcUser user,
+            @RequestParam(name = "status", defaultValue = "PENDING") ReportService.ReviewStatus status,
+            @RequestParam(name = "beforeTime", required = false) Instant beforeTime,
+            @RequestParam(name = "beforeId", required = false) Long beforeId) {
+        operators.requireOperator(user);
+        return reports.findReviewQueue(status, beforeTime, beforeId);
+    }
+
+    @PatchMapping("/reports/operator/{reportId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void review(@AuthenticationPrincipal BrewOidcUser user, @PathVariable("reportId") long reportId,
+                       @Valid @RequestBody ReviewRequest request) {
+        long operatorId = operators.requireOperator(user);
+        reports.review(reportId, operatorId, request.status());
+    }
+
+    public record ReviewRequest(@NotNull ReportService.ReviewStatus status) {}
 }
