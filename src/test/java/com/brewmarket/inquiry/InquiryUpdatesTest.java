@@ -38,7 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @Testcontainers
-@SpringBootTest
+@SpringBootTest(properties = "BREW_MARKET_REPORT_OPERATOR_IDS=900000001")
 @AutoConfigureMockMvc
 class InquiryUpdatesTest {
     @Container
@@ -124,6 +124,38 @@ class InquiryUpdatesTest {
         mockMvc.perform(get("/reports/mine").param("beforeId", beforeId)
                         .with(oidcLogin().oidcUser(member(reporter))))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void onlyAnOperatorCanRecordTheFirstReviewResult() throws Exception {
+        long reporter = createUser();
+        long operator = 900000001L;
+        jdbc.sql("insert into brew_market.users (id, email, nickname) values (:id, 'report-operator@example.com', '운영자')")
+                .param("id", operator).update();
+        long reportId = jdbc.sql("""
+                INSERT INTO brew_market.trade_reports (reporter_id, target_type, target_id, reason)
+                VALUES (:reporter, 'ROOM', 765, 'ABUSE') RETURNING id
+                """).param("reporter", reporter).query(Long.class).single();
+        String needsAction = "{\"status\":\"NEEDS_ACTION\"}";
+
+        mockMvc.perform(get("/reports/operator").with(oidcLogin().oidcUser(member(reporter))))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(patch("/reports/operator/{id}", reportId).with(oidcLogin().oidcUser(member(reporter))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(needsAction))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/reports/operator").with(oidcLogin().oidcUser(member(operator))))
+                .andExpect(status().isOk());
+        mockMvc.perform(patch("/reports/operator/{id}", reportId).with(oidcLogin().oidcUser(member(operator))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(needsAction))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(patch("/reports/operator/{id}", reportId).with(oidcLogin().oidcUser(member(operator))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"CLOSED\"}"))
+                .andExpect(status().isConflict());
+        mockMvc.perform(get("/reports/mine").with(oidcLogin().oidcUser(member(reporter))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].reviewStatus").value("NEEDS_ACTION"));
+        assertEquals(operator, jdbc.sql("select reviewed_by from brew_market.trade_reports where id = :id")
+                .param("id", reportId).query(Long.class).single());
     }
 
     @Test
