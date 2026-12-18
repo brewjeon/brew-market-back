@@ -45,6 +45,7 @@ public class SecurityConfig {
                         .requestMatchers("/drafts", "/drafts/**").authenticated()
                         .requestMatchers("/inquiries", "/inquiries/**").authenticated()
                         .requestMatchers("/favorites", "/favorites/**").authenticated()
+                        .requestMatchers("/hidden-posts", "/hidden-posts/**").authenticated()
                         .requestMatchers(HttpMethod.POST, "/reports/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/reports/mine").authenticated()
                         .requestMatchers(HttpMethod.GET, "/reports/operator").authenticated()

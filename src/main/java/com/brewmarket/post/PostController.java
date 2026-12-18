@@ -76,6 +76,7 @@ public class PostController {
 
     @GetMapping(params = "paged=true")
     public PostPageResponse findPage(
+            @AuthenticationPrincipal BrewOidcUser user,
             @RequestParam(value = "beforeTime", required = false) Instant beforeTime,
             @RequestParam(value = "beforeId", required = false) Long beforeId,
             @RequestParam(value = "keyword", defaultValue = "") String keyword,
@@ -87,7 +88,7 @@ public class PostController {
             @RequestParam(value = "beforePrice", required = false) Long beforePrice
     ) {
         return postService.findPage(beforeTime, beforeId, keyword, neighborhoodId, forSaleOnly,
-                minPrice, maxPrice, sort, beforePrice);
+                minPrice, maxPrice, sort, beforePrice, user == null ? null : user.getUserId());
     }
 
     @GetMapping("/mine")
@@ -104,8 +105,11 @@ public class PostController {
 
     // GET /posts 요청에는 최신 게시글 목록을 반환
     @GetMapping
-    public List<PostSummaryResponse> findLatest() {
-        return postService.findLatest();
+    public List<PostSummaryResponse> findLatest(@AuthenticationPrincipal BrewOidcUser user) {
+        if (user == null) return postService.findLatest();
+
+        return postService.findPage(null, null, "", null, false, null, null, PostSort.NEWEST, null,
+                user.getUserId()).items();
     }
 
     // 주소에 들어온 게시글 번호로 상세 정보 한 건 조회

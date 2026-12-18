@@ -51,6 +51,14 @@ public class PostService {
     @Transactional(readOnly = true)
     public PostPageResponse findPage(Instant beforeTime, Long beforeId, String keyword, Long neighborhoodId,
                                      boolean forSaleOnly, Long minPrice, Long maxPrice, PostSort sort, Long beforePrice) {
+        return findPage(beforeTime, beforeId, keyword, neighborhoodId, forSaleOnly, minPrice, maxPrice,
+                sort, beforePrice, null);
+    }
+
+    @Transactional(readOnly = true)
+    public PostPageResponse findPage(Instant beforeTime, Long beforeId, String keyword, Long neighborhoodId,
+                                     boolean forSaleOnly, Long minPrice, Long maxPrice, PostSort sort, Long beforePrice,
+                                     Long viewerId) {
         String query = keyword == null ? "" : keyword.strip();
 
         if (query.length() > 100 || (neighborhoodId != null && neighborhoodId <= 0)) {
@@ -79,7 +87,7 @@ public class PostService {
 
         // 한 건을 더 읽어 다음 목록 존재 여부를 판단한다.
         PageRequest pageRequest = PageRequest.of(0, 21, ordering);
-        List<Post> rows = postRepository.searchPage(query, neighborhoodId, forSaleOnly, minPrice, maxPrice,
+        List<Post> rows = postRepository.searchPage(viewerId, query, neighborhoodId, forSaleOnly, minPrice, maxPrice,
                 priceAscending, priceDescending, firstPage, beforePrice, beforeTime, beforeId, pageRequest);
 
         return toPage(rows);
