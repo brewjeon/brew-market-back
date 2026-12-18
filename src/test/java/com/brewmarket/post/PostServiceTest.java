@@ -37,6 +37,45 @@ class PostServiceTest {
     @Autowired
     private PostDraftService postDraftService;
 
+    @Autowired
+    private HiddenPostService hiddenPosts;
+
+    @Test
+    void hidesBeforePaginationForOnlyTheMemberAndRestoresOnRequest() {
+        User seller = userRepository.saveAndFlush(new User("hidden-seller@example.com", "판매자"));
+        User viewer = userRepository.saveAndFlush(new User("hidden-viewer@example.com", "숨긴 회원"));
+        User other = userRepository.saveAndFlush(new User("hidden-other@example.com", "다른 회원"));
+        String keyword = "숨김 테스트 글";
+        for (int i = 0; i < 22; i++) {
+            postService.create(seller.getId(), keyword, "설명", 1000L);
+        }
+        long postId = postService.create(seller.getId(), keyword, "숨길 글", 1000L);
+
+        hiddenPosts.hide(viewer.getId(), postId);
+        hiddenPosts.hide(viewer.getId(), postId);
+        assertEquals(1, hiddenPosts.list(viewer.getId(), null).items().size());
+        assertFalse(hiddenPosts.state(other.getId(), postId).hidden());
+
+        var first = postService.findPage(null, null, keyword, null, true, 1000L, 1000L,
+                PostSort.PRICE_ASC, null, viewer.getId());
+        var next = postService.findPage(first.nextCreatedAt(), first.nextId(), keyword, null, true, 1000L, 1000L,
+                PostSort.PRICE_ASC, Long.valueOf(first.nextPrice()), viewer.getId());
+        assertEquals(20, first.items().size());
+        assertEquals(2, next.items().size());
+        assertFalse(first.items().stream().anyMatch(post -> post.id() == postId));
+        assertFalse(next.items().stream().anyMatch(post -> post.id() == postId));
+
+        var otherPage = postService.findPage(null, null, keyword, null, true, null, null,
+                PostSort.NEWEST, null, other.getId());
+        assertEquals(postId, otherPage.items().getFirst().id());
+
+        hiddenPosts.show(viewer.getId(), postId);
+        var restored = postService.findPage(null, null, keyword, null, true, null, null,
+                PostSort.NEWEST, null, viewer.getId());
+        assertEquals(postId, restored.items().getFirst().id());
+        assertEquals(0, hiddenPosts.list(viewer.getId(), null).items().size());
+    }
+
     @Test
     void pagesOnlyTheSignedInSellersPosts() {
         User seller = userRepository.saveAndFlush(new User("my-posts@example.com", "내 글 판매자"));

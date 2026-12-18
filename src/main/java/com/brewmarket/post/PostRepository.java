@@ -15,6 +15,9 @@ import java.util.Optional;
 public interface PostRepository extends JpaRepository<Post, Long> {
     @Query("""
             select p from Post p where p.deletedAt is null
+            and (:viewerId is null or not exists (
+                select h.id from HiddenPost h where h.userId = :viewerId and h.post.id = p.id
+            ))
             and (:keyword = '' or locate(lower(:keyword), lower(p.title)) > 0)
             and (:neighborhoodId is null or p.neighborhoodId = :neighborhoodId)
             and (:forSaleOnly = false or p.status = com.brewmarket.post.PostStatus.FOR_SALE)
@@ -27,6 +30,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
                      and (p.createdAt < :beforeTime or (p.createdAt = :beforeTime and p.id < :beforeId))))
             """)
     List<Post> searchPage(
+            @Param("viewerId") Long viewerId,
             @Param("keyword") String keyword,
             @Param("neighborhoodId") Long neighborhoodId,
             @Param("forSaleOnly") boolean forSaleOnly,
