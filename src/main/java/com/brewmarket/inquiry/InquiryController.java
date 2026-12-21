@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -144,6 +145,30 @@ public class InquiryController {
     public void send(@AuthenticationPrincipal BrewOidcUser user, @PathVariable("id") long id,
                      @RequestBody MessageRequest request) {
         service.send(id, userId(user), request.content());
+    }
+
+    @GetMapping("/{id}/contact-block")
+    public InquiryService.ContactState contactState(@AuthenticationPrincipal BrewOidcUser user,
+                                                     @PathVariable("id") long id) {
+        return service.contactState(id, userId(user));
+    }
+
+    @PutMapping("/{id}/contact-block")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void blockContact(@AuthenticationPrincipal BrewOidcUser user, @PathVariable("id") long id) {
+        service.changeContactBlock(id, userId(user), true);
+    }
+
+    @DeleteMapping("/{id}/contact-block")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void unblockContact(@AuthenticationPrincipal BrewOidcUser user, @PathVariable("id") long id) {
+        service.changeContactBlock(id, userId(user), false);
+    }
+
+    @ExceptionHandler(InquiryContactBlocks.ContactBlockedException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public Map<String, String> contactBlocked(InquiryContactBlocks.ContactBlockedException exception) {
+        return Map.of("code", "INQUIRY_CONTACT_BLOCKED", "message", exception.getMessage());
     }
 
     private long userId(BrewOidcUser user) {
