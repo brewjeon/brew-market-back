@@ -165,6 +165,17 @@ public class InquiryController {
         service.changeContactBlock(id, userId(user), false);
     }
 
+    @GetMapping("/contact-blocks")
+    public List<InquiryService.BlockedMember> blockedMembers(@AuthenticationPrincipal BrewOidcUser user) {
+        return service.blockedMembers(userId(user));
+    }
+
+    @DeleteMapping("/contact-blocks/{peerId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void unblockMember(@AuthenticationPrincipal BrewOidcUser user, @PathVariable("peerId") long peerId) {
+        service.unblockMember(userId(user), peerId);
+    }
+
     @ExceptionHandler(InquiryContactBlocks.ContactBlockedException.class)
     @ResponseStatus(HttpStatus.FORBIDDEN)
     public Map<String, String> contactBlocked(InquiryContactBlocks.ContactBlockedException exception) {

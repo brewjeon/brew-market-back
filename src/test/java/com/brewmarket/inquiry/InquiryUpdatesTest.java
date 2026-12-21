@@ -31,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -325,6 +326,37 @@ class InquiryUpdatesTest {
         inquiries.changeContactBlock(room, buyer, false);
         inquiries.send(room, seller, "다시 연락할 수 있어요.");
         assertEquals("다시 연락할 수 있어요.", inquiries.messages(room, buyer).getLast().content());
+    }
+
+    @Test
+    void listsAndRemovesOnlyTheSignedInMembersOutgoingBlocks() throws Exception {
+        long seller = createUser();
+        long buyer = createUser();
+        long outsider = createUser();
+        long postId = posts.create(seller, "머그컵", "판매합니다", 1000L);
+        long room = inquiries.inquire(postId, buyer, "구매 문의");
+        inquiries.changeContactBlock(room, seller, true);
+        inquiries.changeContactBlock(room, buyer, true);
+
+        mockMvc.perform(get("/inquiries/contact-blocks").with(oidcLogin().oidcUser(member(outsider))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(get("/inquiries/contact-blocks").with(oidcLogin().oidcUser(member(seller))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].userId").value(Long.toString(buyer)));
+
+        mockMvc.perform(delete("/inquiries/contact-blocks/{peerId}", buyer)
+                        .with(oidcLogin().oidcUser(member(outsider))).with(csrf()))
+                .andExpect(status().isNoContent());
+        assertEquals(new InquiryService.ContactState(true, false), inquiries.contactState(room, seller));
+
+        mockMvc.perform(delete("/inquiries/contact-blocks/{peerId}", buyer)
+                        .with(oidcLogin().oidcUser(member(seller))).with(csrf()))
+                .andExpect(status().isNoContent());
+        assertEquals(new InquiryService.ContactState(false, false), inquiries.contactState(room, seller));
+        assertEquals(new InquiryService.ContactState(true, false), inquiries.contactState(room, buyer));
+        assertEquals(List.of(), inquiries.blockedMembers(seller));
     }
 
     @Test

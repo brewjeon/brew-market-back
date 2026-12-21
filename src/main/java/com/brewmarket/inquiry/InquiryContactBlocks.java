@@ -1,5 +1,6 @@
 package com.brewmarket.inquiry;
 
+import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -28,6 +29,19 @@ class InquiryContactBlocks {
                 .query(Long.class)
                 .list();
         return new InquiryService.ContactState(blockers.contains(viewerId), blockers.isEmpty());
+    }
+
+    List<InquiryService.BlockedMember> listBlockedMembers(long viewerId) {
+        return jdbc.sql("""
+                SELECT u.id, u.nickname
+                FROM brew_market.member_contact_blocks b
+                JOIN brew_market.users u ON u.id = b.blocked_id
+                WHERE b.blocker_id = :viewer
+                ORDER BY u.nickname, u.id
+                """)
+                .param("viewer", viewerId)
+                .query((row, index) -> new InquiryService.BlockedMember(row.getString("id"), row.getString("nickname")))
+                .list();
     }
 
     void requireCanSend(long senderId, long peerId) {
