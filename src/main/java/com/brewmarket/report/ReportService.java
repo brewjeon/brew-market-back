@@ -15,11 +15,12 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class ReportService {
-    public enum TargetType { POST, ROOM }
+    public enum TargetType { POST, ROOM, MESSAGE }
     public enum Reason { FRAUD, ABUSE, PROHIBITED_ITEM, SPAM, OTHER }
-    public enum ReviewStatus { PENDING, NEEDS_ACTION, CLOSED }
+    public enum ReviewStatus { PENDING, NEEDS_ACTION, CLOSED, RESOLVED }
     public record ReportEntry(String id, TargetType targetType, String targetId, String title,
-                              Reason reason, Instant receivedAt, ReviewStatus reviewStatus) {}
+                              Reason reason, Instant receivedAt, ReviewStatus reviewStatus,
+                              String reportedMessage) {}
     public record ReportPage(List<ReportEntry> items, Instant nextBeforeTime, String nextBeforeId) {}
 
     private static final int PAGE_SIZE = 20;
@@ -52,12 +53,15 @@ public class ReportService {
         String scope = reporterId != null ? "r.reporter_id = :reporterId" : "r.review_status = :reviewStatus";
         var query = jdbc.sql("""
                 SELECT r.id, r.target_type, r.target_id, COALESCE(p.title, room.post_title) AS title,
-                       r.reason, r.created_at, r.review_status
+                       r.reason, r.created_at, r.review_status,
+                       CASE WHEN :includeMessage THEN m.content END AS reported_message
                 FROM brew_market.trade_reports r
                 LEFT JOIN brew_market.posts p
                     ON r.target_type = 'POST' AND p.id = r.target_id AND p.deleted_at IS NULL
+                LEFT JOIN brew_market.inquiry_messages m
+                    ON r.target_type = 'MESSAGE' AND m.id = r.target_id
                 LEFT JOIN brew_market.inquiry_rooms room
-                    ON r.target_type = 'ROOM' AND room.id = r.target_id
+                    ON room.id = CASE WHEN r.target_type = 'ROOM' THEN r.target_id ELSE m.room_id END
                 WHERE
                 """ + scope + """
 
@@ -65,6 +69,7 @@ public class ReportService {
                 ORDER BY r.created_at DESC, r.id DESC
                 LIMIT :limit
                 """)
+                .param("includeMessage", reporterId == null)
                 .param("firstPage", beforeTime == null)
                 .param("beforeTime", beforeTime == null ? null : beforeTime.atOffset(ZoneOffset.UTC),
                         Types.TIMESTAMP_WITH_TIMEZONE)
@@ -77,7 +82,7 @@ public class ReportService {
                 .query((rs, row) -> new ReportEntry(rs.getString("id"), TargetType.valueOf(rs.getString("target_type")),
                         rs.getString("target_id"), rs.getString("title"), Reason.valueOf(rs.getString("reason")),
                         rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                        ReviewStatus.valueOf(rs.getString("review_status"))))
+                        ReviewStatus.valueOf(rs.getString("review_status")), rs.getString("reported_message")))
                 .list();
 
         if (rows.size() <= PAGE_SIZE) return new ReportPage(rows, null, null);
@@ -92,11 +97,16 @@ public class ReportService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
 
-        int changed = jdbc.sql("""
+        String update = status == ReviewStatus.RESOLVED ? """
+                UPDATE brew_market.trade_reports
+                SET review_status = :status, resolved_by = :operatorId, resolved_at = CURRENT_TIMESTAMP
+                WHERE id = :id AND review_status = 'NEEDS_ACTION'
+                """ : """
                 UPDATE brew_market.trade_reports
                 SET review_status = :status, reviewed_by = :operatorId, reviewed_at = CURRENT_TIMESTAMP
                 WHERE id = :id AND review_status = 'PENDING'
-                """)
+                """;
+        int changed = jdbc.sql(update)
                 .param("id", reportId)
                 .param("operatorId", operatorId)
                 .param("status", status.name())
@@ -119,8 +129,10 @@ public class ReportService {
             if (post.getSellerId().equals(reporterId)) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN);
             }
-        } else {
+        } else if (targetType == TargetType.ROOM) {
             inquiries.requireRoomParticipant(targetId, reporterId);
+        } else {
+            requireReportableMessage(targetId, reporterId);
         }
 
         jdbc.sql("""
@@ -133,5 +145,24 @@ public class ReportService {
                 .param("targetId", targetId)
                 .param("reason", reason.name())
                 .update();
+    }
+
+    private void requireReportableMessage(long messageId, long reporterId) {
+        boolean allowed = jdbc.sql("""
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM brew_market.inquiry_messages m
+                    JOIN brew_market.inquiry_rooms room ON room.id = m.room_id
+                    WHERE m.id = :messageId
+                      AND m.kind = 'TEXT'
+                      AND m.sender_id <> :reporterId
+                      AND (room.buyer_id = :reporterId OR room.seller_id = :reporterId)
+                )
+                """)
+                .param("messageId", messageId)
+                .param("reporterId", reporterId)
+                .query(Boolean.class)
+                .single();
+        if (!allowed) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
 }

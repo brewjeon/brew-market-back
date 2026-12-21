@@ -94,6 +94,39 @@ class InquiryUpdatesTest {
     }
 
     @Test
+    void reportsOnlyReceivedMessagesAndShowsTheirContentToOperators() throws Exception {
+        long seller = createUser();
+        long buyer = createUser();
+        long outsider = createUser();
+        long postId = posts.create(seller, "머그컵", "설명", 1000L);
+        long roomId = inquiries.inquire(postId, buyer, "구매 문의");
+        inquiries.send(roomId, seller, "신고 대상 메시지");
+        long messageId = inquiries.messages(roomId, buyer).getLast().id();
+        String reason = "{\"reason\":\"ABUSE\"}";
+
+        for (long deniedUser : new long[] {seller, outsider}) {
+            mockMvc.perform(post("/reports/MESSAGE/{id}", messageId)
+                            .with(oidcLogin().oidcUser(member(deniedUser))).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON).content(reason))
+                    .andExpect(status().isNotFound());
+        }
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mockMvc.perform(post("/reports/MESSAGE/{id}", messageId)
+                            .with(oidcLogin().oidcUser(member(buyer))).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON).content(reason))
+                    .andExpect(status().isNoContent());
+        }
+        mockMvc.perform(get("/reports/mine").with(oidcLogin().oidcUser(member(buyer))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].reportedMessage").doesNotExist());
+        mockMvc.perform(get("/reports/operator").with(oidcLogin().oidcUser(member(900000001L))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.targetType == 'MESSAGE' && @.targetId == '%s')].reportedMessage",
+                        messageId).value(org.hamcrest.Matchers.contains("신고 대상 메시지")));
+    }
+
+    @Test
     void listsOnlyTheSignedInReportersHistoryAcrossPages() throws Exception {
         long reporter = createUser();
         long otherReporter = createUser();
@@ -139,6 +172,7 @@ class InquiryUpdatesTest {
                 VALUES (:reporter, 'ROOM', 765, 'ABUSE') RETURNING id
                 """).param("reporter", reporter).query(Long.class).single();
         String needsAction = "{\"status\":\"NEEDS_ACTION\"}";
+        String resolved = "{\"status\":\"RESOLVED\"}";
 
         mockMvc.perform(get("/reports/operator").with(oidcLogin().oidcUser(member(reporter))))
                 .andExpect(status().isForbidden());
@@ -147,6 +181,9 @@ class InquiryUpdatesTest {
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/reports/operator").with(oidcLogin().oidcUser(member(operator))))
                 .andExpect(status().isOk());
+        mockMvc.perform(patch("/reports/operator/{id}", reportId).with(oidcLogin().oidcUser(member(operator))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(resolved))
+                .andExpect(status().isConflict());
         mockMvc.perform(patch("/reports/operator/{id}", reportId).with(oidcLogin().oidcUser(member(operator))).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(needsAction))
                 .andExpect(status().isNoContent());
@@ -157,6 +194,29 @@ class InquiryUpdatesTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].reviewStatus").value("NEEDS_ACTION"));
         assertEquals(operator, jdbc.sql("select reviewed_by from brew_market.trade_reports where id = :id")
+                .param("id", reportId).query(Long.class).single());
+        String reviewedAt = jdbc.sql("select cast(reviewed_at as text) from brew_market.trade_reports where id = :id")
+                .param("id", reportId).query(String.class).single();
+
+        mockMvc.perform(patch("/reports/operator/{id}", reportId).with(oidcLogin().oidcUser(member(reporter))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(resolved))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(patch("/reports/operator/{id}", reportId).with(oidcLogin().oidcUser(member(operator))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(resolved))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(patch("/reports/operator/{id}", reportId).with(oidcLogin().oidcUser(member(operator))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(resolved))
+                .andExpect(status().isConflict());
+        mockMvc.perform(get("/reports/operator").param("status", "RESOLVED")
+                        .with(oidcLogin().oidcUser(member(operator))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(Long.toString(reportId)));
+        mockMvc.perform(get("/reports/mine").with(oidcLogin().oidcUser(member(reporter))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].reviewStatus").value("RESOLVED"));
+        assertEquals(reviewedAt, jdbc.sql("select cast(reviewed_at as text) from brew_market.trade_reports where id = :id")
+                .param("id", reportId).query(String.class).single());
+        assertEquals(operator, jdbc.sql("select resolved_by from brew_market.trade_reports where id = :id")
                 .param("id", reportId).query(Long.class).single());
     }
 
