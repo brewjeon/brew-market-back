@@ -27,24 +27,28 @@ public class InquiryService {
     private final InquiryMessageRepository messageRepository;
     private final ApplicationEventPublisher events;
     private final InquiryUpdates updates;
+    private final InquiryContactBlocks contactBlocks;
 
     public InquiryService(
             PostRepository postRepository,
             InquiryRoomRepository roomRepository,
             InquiryMessageRepository messageRepository,
             ApplicationEventPublisher events,
-            InquiryUpdates updates
+            InquiryUpdates updates,
+            InquiryContactBlocks contactBlocks
     ) {
         this.postRepository = postRepository;
         this.roomRepository = roomRepository;
         this.messageRepository = messageRepository;
         this.events = events;
         this.updates = updates;
+        this.contactBlocks = contactBlocks;
     }
 
     public record Room(long id, Long postId, String title, String lastMessage,
                        long lastMessageId, boolean unread, long unreadCount, boolean reservationConfirmed) {}
     public record Message(long id, long senderId, String content, InquiryMessage.Kind kind) {}
+    public record ContactState(boolean blockedByMe, boolean canSend) {}
     public record RoomPage(List<Room> rooms, Long nextBefore, long unreadRoomCount) {}
     public record Meeting(long roomId, String title, String counterpartNickname, Instant meetingAt, String meetingPlace,
                           boolean viewerIsBuyer, boolean meetingConfirmedByBuyer) {}
@@ -269,6 +273,7 @@ public class InquiryService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "내 게시글에는 문의할 수 없습니다.");
         }
 
+        contactBlocks.requireCanSend(buyerId, post.getSellerId());
         InquiryRoom room = roomRepository.findByPostIdAndBuyerId(postId, buyerId)
                 .orElseGet(() -> {
                     if (post.getStatus() == PostStatus.COMPLETED) {
@@ -286,10 +291,33 @@ public class InquiryService {
     public void send(long roomId, long userId, String content) {
         validate(content);
 
+        InquiryRoom participantRoom = requireParticipant(roomId, userId, false);
+        contactBlocks.requireCanSend(userId, peerId(participantRoom, userId));
         // 방 잠금을 획득한 뒤 메시지 번호를 생성해 읽음 위치와 저장 순서를 맞춘다.
         InquiryRoom room = requireParticipant(roomId, userId, true);
         messageRepository.save(new InquiryMessage(room, userId, content));
         publishRoomChanged(room);
+    }
+
+    @Transactional(readOnly = true)
+    public ContactState contactState(long roomId, long userId) {
+        InquiryRoom room = requireParticipant(roomId, userId, false);
+        return contactBlocks.state(userId, peerId(room, userId));
+    }
+
+    @Transactional
+    public void changeContactBlock(long roomId, long userId, boolean blocked) {
+        InquiryRoom room = requireParticipant(roomId, userId, false);
+        long peerId = peerId(room, userId);
+        if (contactBlocks.change(userId, peerId, blocked)) {
+            for (InquiryRoom affected : roomRepository.findRoomsBetween(userId, peerId)) {
+                publishRoomChanged(affected);
+            }
+        }
+    }
+
+    private long peerId(InquiryRoom room, long userId) {
+        return room.buyerId == userId ? room.sellerId : room.buyerId;
     }
 
     @Transactional(readOnly = true)

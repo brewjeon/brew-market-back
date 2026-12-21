@@ -28,11 +28,13 @@ import org.testcontainers.utility.DockerImageName;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -221,6 +223,48 @@ class InquiryUpdatesTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.roomId").value(roomId));
         assertEquals("추가로 문의합니다.", inquiries.messages(roomId, buyerId).getLast().content());
+    }
+
+    @Test
+    void blocksContactAcrossPostsWhileAllowingExistingReservationCancellation() throws Exception {
+        long seller = createUser();
+        long buyer = createUser();
+        long outsider = createUser();
+        long postId = posts.create(seller, "머그컵", "판매합니다", 1000L);
+        long otherPostId = posts.create(seller, "책장", "판매합니다", 2000L);
+        long room = inquiries.inquire(postId, buyer, "구매 문의");
+        changeReservation(room, seller, InquiryService.ReservationAction.CONFIRM,
+                Instant.now().plus(1, ChronoUnit.DAYS), "역 앞");
+
+        mockMvc.perform(put("/inquiries/{id}/contact-block", room)
+                        .with(oidcLogin().oidcUser(member(outsider))).with(csrf()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(put("/inquiries/{id}/contact-block", room)
+                        .with(oidcLogin().oidcUser(member(seller))).with(csrf()))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(post("/inquiries/{id}/messages", room)
+                        .with(oidcLogin().oidcUser(member(buyer))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"content":"새 메시지"}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("INQUIRY_CONTACT_BLOCKED"));
+        assertThrows(InquiryContactBlocks.ContactBlockedException.class,
+                () -> inquiries.inquire(otherPostId, buyer, "다른 글 문의"));
+        assertThrows(InquiryContactBlocks.ContactBlockedException.class,
+                () -> inquiries.send(room, seller, "판매자도 전송할 수 없음"));
+        assertNull(inquiries.findRoom(otherPostId, buyer));
+
+        long version = inquiries.reservation(room, buyer).buyerCancellationVersion();
+        inquiries.changeReservation(room, buyer, InquiryService.ReservationAction.CANCEL, version, null, null);
+        assertEquals("구매자가 예약을 취소했습니다.", inquiries.messages(room, seller).getLast().content());
+
+        inquiries.changeContactBlock(room, buyer, true);
+        inquiries.changeContactBlock(room, seller, false);
+        assertEquals(new InquiryService.ContactState(false, false), inquiries.contactState(room, seller));
+        inquiries.changeContactBlock(room, buyer, false);
+        inquiries.send(room, seller, "다시 연락할 수 있어요.");
+        assertEquals("다시 연락할 수 있어요.", inquiries.messages(room, buyer).getLast().content());
     }
 
     @Test

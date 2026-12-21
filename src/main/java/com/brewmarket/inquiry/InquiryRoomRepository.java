@@ -76,6 +76,13 @@ interface InquiryRoomRepository extends JpaRepository<InquiryRoom, Long> {
             """)
     List<RoomParticipantIds> findRoomParticipantIdsByPostId(@Param("postId") long postId);
 
+    @Query("""
+            select r from InquiryRoom r
+            where (r.buyerId = :first and r.sellerId = :second)
+               or (r.buyerId = :second and r.sellerId = :first)
+            """)
+    List<InquiryRoom> findRoomsBetween(@Param("first") long first, @Param("second") long second);
+
     @Query(PARTICIPANT_QUERY)
     Optional<InquiryRoom> findParticipantRoom(@Param("roomId") long roomId, @Param("userId") long userId);
 
