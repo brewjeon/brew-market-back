@@ -56,11 +56,14 @@ class PostServiceTest {
         assertEquals(1, hiddenPosts.list(viewer.getId(), null).items().size());
         assertFalse(hiddenPosts.state(other.getId(), postId).hidden());
 
+        // 새 요청처럼 DB에서 읽어, DB가 생성한 작성 시각으로 다음 페이지를 조회한다.
+        entityManager.flush();
+        entityManager.clear();
         var first = postService.findPage(null, null, keyword, null, true, 1000L, 1000L,
                 PostSort.PRICE_ASC, null, viewer.getId());
+        assertEquals(20, first.items().size());
         var next = postService.findPage(first.nextCreatedAt(), first.nextId(), keyword, null, true, 1000L, 1000L,
                 PostSort.PRICE_ASC, Long.valueOf(first.nextPrice()), viewer.getId());
-        assertEquals(20, first.items().size());
         assertEquals(2, next.items().size());
         assertFalse(first.items().stream().anyMatch(post -> post.id() == postId));
         assertFalse(next.items().stream().anyMatch(post -> post.id() == postId));
