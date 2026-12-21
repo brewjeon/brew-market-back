@@ -49,6 +49,7 @@ public class InquiryService {
                        long lastMessageId, boolean unread, long unreadCount, boolean reservationConfirmed) {}
     public record Message(long id, long senderId, String content, InquiryMessage.Kind kind) {}
     public record ContactState(boolean blockedByMe, boolean canSend) {}
+    public record BlockedMember(String userId, String nickname) {}
     public record RoomPage(List<Room> rooms, Long nextBefore, long unreadRoomCount) {}
     public record Meeting(long roomId, String title, String counterpartNickname, Instant meetingAt, String meetingPlace,
                           boolean viewerIsBuyer, boolean meetingConfirmedByBuyer) {}
@@ -308,7 +309,23 @@ public class InquiryService {
     @Transactional
     public void changeContactBlock(long roomId, long userId, boolean blocked) {
         InquiryRoom room = requireParticipant(roomId, userId, false);
-        long peerId = peerId(room, userId);
+        updateContactBlock(userId, peerId(room, userId), blocked);
+    }
+
+    @Transactional(readOnly = true)
+    public List<BlockedMember> blockedMembers(long userId) {
+        return contactBlocks.listBlockedMembers(userId);
+    }
+
+    @Transactional
+    public void unblockMember(long userId, long peerId) {
+        if (peerId <= 0 || peerId == userId) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        updateContactBlock(userId, peerId, false);
+    }
+
+    private void updateContactBlock(long userId, long peerId, boolean blocked) {
         if (contactBlocks.change(userId, peerId, blocked)) {
             for (InquiryRoom affected : roomRepository.findRoomsBetween(userId, peerId)) {
                 publishRoomChanged(affected);
