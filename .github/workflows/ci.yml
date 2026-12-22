@@ -19,6 +19,14 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v6
 
+      - name: Check migration history against the PR base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          python3 scripts/check-flyway-migrations.py "$BASE_SHA" HEAD
+
       - name: Set up Java 21
         uses: actions/setup-java@v5
         with:
