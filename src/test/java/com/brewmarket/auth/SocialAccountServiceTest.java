@@ -48,7 +48,7 @@ class SocialAccountServiceTest {
                 "google-account-A"
         );
 
-        // 검증: 소셜 계정의 ID가 아닌 브루마켓 회원 번호를 반환해야 함
+        // 검증: 소셜 계정의 ID가 아닌 브루플레이스 회원 번호를 반환해야 함
         assertEquals(Optional.of(10L), result);
 
         // 제공자와 외부 식별자를 정확히 전달해 조회했는지 확인
