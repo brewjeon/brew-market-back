@@ -264,7 +264,7 @@ class PostControllerTest {
                 idToken
         );
 
-        // 호출한 테스트가 지정한 브루마켓 회원 번호 사용
+        // 호출한 테스트가 지정한 브루플레이스 회원 번호 사용
         return new BrewOidcUser(
                 oidcUser,
                 new AuthenticatedUser(userId)

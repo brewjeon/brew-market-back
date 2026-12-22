@@ -76,7 +76,7 @@ public class SecurityConfig {
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
 
-                // 현재 브라우저의 브루마켓 로그인 상태 종료
+                // 현재 브라우저의 브루플레이스 로그인 상태 종료
                 .logout(logout -> logout
                         // 서버 세션 무효화
                         .invalidateHttpSession(true)

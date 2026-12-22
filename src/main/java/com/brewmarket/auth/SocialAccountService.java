@@ -31,7 +31,7 @@ public class SocialAccountService {
         }
 
         // 제공자와 외부 계정 식별자로 연결 정보 조회
-        // 연결 정보가 있으면 브루마켓 회원 번호만 꺼내 반환
+        // 연결 정보가 있으면 브루플레이스 회원 번호만 꺼내 반환
         // 연결 정보가 없으면 빈 Optional을 그대로 반환
         return socialAccountRepository
                 .findByProviderAndProviderSubject(provider, providerSubject)

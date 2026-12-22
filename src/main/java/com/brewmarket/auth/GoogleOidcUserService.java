@@ -57,7 +57,7 @@ public class GoogleOidcUserService extends OidcUserService {
             // 내부 예외 메시지를 브라우저에 그대로 노출하지 않음
             throw new OAuth2AuthenticationException(
                     new OAuth2Error("brew_login_failed"),
-                    "브루마켓 로그인 처리에 실패했습니다.",
+                    "브루플레이스 로그인 처리에 실패했습니다.",
                     exception
             );
         }

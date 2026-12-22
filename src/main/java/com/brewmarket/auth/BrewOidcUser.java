@@ -22,7 +22,7 @@ public class BrewOidcUser extends DefaultOidcUser {
 
         if (authenticatedUser == null) {
             throw new IllegalArgumentException(
-                    "브루마켓 회원 정보는 필수입니다."
+                    "브루플레이스 회원 정보는 필수입니다."
             );
         }
 

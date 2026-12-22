@@ -67,7 +67,7 @@ public class GoogleAccountService {
             );
         }
 
-        // 브루마켓 회원 저장 후 생성된 회원 번호 확보
+        // 브루플레이스 회원 저장 후 생성된 회원 번호 확보
         User user = userRepository.saveAndFlush(
                 new User(email, nickname)
         );
