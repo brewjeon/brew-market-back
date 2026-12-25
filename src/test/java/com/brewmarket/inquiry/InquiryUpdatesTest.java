@@ -57,6 +57,119 @@ class InquiryUpdatesTest {
     @Autowired private JdbcClient jdbc;
 
     @Test
+    void matchesOneVerifiedNeighborAndRevealsThePlaceOnlyAfterAcceptance() throws Exception {
+        long organizer = createUser();
+        long applicant = createUser();
+        long otherApplicant = createUser();
+        long outsider = createUser();
+        long neighborhood = jdbc.sql("""
+                INSERT INTO brew_market.neighborhoods (code, name) VALUES (:code, '산책 동네') RETURNING id
+                """).param("code", UUID.randomUUID().toString().replace("-", "")).query(Long.class).single();
+        for (long user : new long[] {organizer, applicant, otherApplicant}) {
+            jdbc.sql("""
+                    INSERT INTO brew_market.user_neighborhood_verifications (user_id, neighborhood_id, expires_at)
+                    VALUES (:user, :neighborhood, now() + interval '1 day')
+                    """).param("user", user).param("neighborhood", neighborhood).update();
+        }
+
+        String body = """
+                {"neighborhoodId":%d,"title":"동네 산책","meetingPlace":"공원 입구","startsAt":"%s"}
+                """.formatted(neighborhood, Instant.now().plus(1, ChronoUnit.DAYS));
+        mockMvc.perform(post("/activities").with(oidcLogin().oidcUser(member(organizer))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isNoContent());
+        long activityId = jdbc.sql("select id from brew_market.neighborhood_activities where organizer_id = :organizer")
+                .param("organizer", organizer).query(Long.class).single();
+        mockMvc.perform(get("/activities").param("neighborhoodId", Long.toString(neighborhood))
+                        .with(oidcLogin().oidcUser(member(applicant))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].meetingPlace").doesNotExist());
+        mockMvc.perform(put("/activities/{id}/application", activityId)
+                        .with(oidcLogin().oidcUser(member(outsider))).with(csrf()))
+                .andExpect(status().isForbidden());
+        for (long user : new long[] {applicant, applicant, otherApplicant}) {
+            mockMvc.perform(put("/activities/{id}/application", activityId)
+                            .with(oidcLogin().oidcUser(member(user))).with(csrf()))
+                    .andExpect(status().isNoContent());
+        }
+        mockMvc.perform(get("/activities/{id}/applicants", activityId)
+                        .with(oidcLogin().oidcUser(member(organizer))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+        mockMvc.perform(put("/activities/{id}/applicants/{member}/accept", activityId, applicant)
+                        .with(oidcLogin().oidcUser(member(otherApplicant))).with(csrf()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/activities/{id}/applicants/{member}/accept", activityId, applicant)
+                        .with(oidcLogin().oidcUser(member(organizer))).with(csrf()))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(put("/activities/{id}/applicants/{member}/accept", activityId, otherApplicant)
+                        .with(oidcLogin().oidcUser(member(organizer))).with(csrf()))
+                .andExpect(status().isConflict());
+        mockMvc.perform(get("/activities").param("neighborhoodId", Long.toString(neighborhood))
+                        .with(oidcLogin().oidcUser(member(applicant))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].applicationState").value("ACCEPTED"))
+                .andExpect(jsonPath("$[0].meetingPlace").value("공원 입구"));
+    }
+
+    @Test
+    void hidesActivitiesAndRejectsMatchingBetweenBlockedMembersInEitherDirection() throws Exception {
+        long organizer = createUser();
+        long applicant = createUser();
+        long neighborhood = jdbc.sql("""
+                INSERT INTO brew_market.neighborhoods (code, name) VALUES (:code, '산책 동네') RETURNING id
+                """).param("code", UUID.randomUUID().toString().replace("-", "")).query(Long.class).single();
+        for (long user : new long[] {organizer, applicant}) {
+            jdbc.sql("""
+                    INSERT INTO brew_market.user_neighborhood_verifications (user_id, neighborhood_id, expires_at)
+                    VALUES (:user, :neighborhood, now() + interval '1 day')
+                    """).param("user", user).param("neighborhood", neighborhood).update();
+        }
+        long activityId = jdbc.sql("""
+                INSERT INTO brew_market.neighborhood_activities
+                    (organizer_id, neighborhood_id, title, meeting_place, starts_at)
+                VALUES (:organizer, :neighborhood, '동네 산책', '공원 입구', now() + interval '1 day') RETURNING id
+                """).param("organizer", organizer).param("neighborhood", neighborhood).query(Long.class).single();
+
+        for (long[] block : new long[][] {{organizer, applicant}, {applicant, organizer}}) {
+            block(block[0], block[1]);
+            mockMvc.perform(get("/activities").param("neighborhoodId", Long.toString(neighborhood))
+                            .with(oidcLogin().oidcUser(member(applicant))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(0));
+            mockMvc.perform(put("/activities/{id}/application", activityId)
+                            .with(oidcLogin().oidcUser(member(applicant))).with(csrf()))
+                    .andExpect(status().isNotFound());
+            jdbc.sql("DELETE FROM brew_market.member_contact_blocks WHERE blocker_id = :blocker")
+                    .param("blocker", block[0]).update();
+        }
+
+        // 신청한 뒤에 차단해도 신청자 목록과 수락에서 제외한다.
+        mockMvc.perform(put("/activities/{id}/application", activityId)
+                        .with(oidcLogin().oidcUser(member(applicant))).with(csrf()))
+                .andExpect(status().isNoContent());
+        block(applicant, organizer);
+        mockMvc.perform(get("/activities/{id}/applicants", activityId)
+                        .with(oidcLogin().oidcUser(member(organizer))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(put("/activities/{id}/applicants/{member}/accept", activityId, applicant)
+                        .with(oidcLogin().oidcUser(member(organizer))).with(csrf()))
+                .andExpect(status().isNotFound());
+
+        jdbc.sql("DELETE FROM brew_market.member_contact_blocks WHERE blocker_id = :blocker")
+                .param("blocker", applicant).update();
+        mockMvc.perform(put("/activities/{id}/applicants/{member}/accept", activityId, applicant)
+                        .with(oidcLogin().oidcUser(member(organizer))).with(csrf()))
+                .andExpect(status().isNoContent());
+    }
+
+    private void block(long blocker, long blocked) {
+        jdbc.sql("INSERT INTO brew_market.member_contact_blocks (blocker_id, blocked_id) VALUES (:blocker, :blocked)")
+                .param("blocker", blocker).param("blocked", blocked).update();
+    }
+
+    @Test
     void acceptsReportsOnceAndRejectsRoomReportsFromNonParticipants() throws Exception {
         long seller = createUser();
         long buyer = createUser();

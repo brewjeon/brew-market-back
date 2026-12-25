@@ -5,7 +5,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 @Component
-class InquiryContactBlocks {
+public class InquiryContactBlocks {
     static class ContactBlockedException extends RuntimeException {
         ContactBlockedException() {
             super("이 상대와 새 메시지를 주고받을 수 없습니다.");
@@ -49,6 +49,12 @@ class InquiryContactBlocks {
         if (!state(senderId, peerId).canSend()) {
             throw new ContactBlockedException();
         }
+    }
+
+    // 차단 변경과 같은 잠금을 잡은 뒤 확인해, 호출한 트랜잭션이 끝날 때까지 결과가 유지되게 한다.
+    public boolean lockAndCheckBlocked(long memberId, long peerId) {
+        lockPair(memberId, peerId);
+        return !state(memberId, peerId).canSend();
     }
 
     boolean change(long viewerId, long peerId, boolean blocked) {

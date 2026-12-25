@@ -44,6 +44,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/posts", "/posts/{postId}", "/posts/{postId}/image", "/posts/{postId}/images/{index}", "/posts/{postId}/trade-events").permitAll()
                         .requestMatchers("/drafts", "/drafts/**").authenticated()
                         .requestMatchers("/inquiries", "/inquiries/**").authenticated()
+                        .requestMatchers("/activities", "/activities/**").authenticated()
                         .requestMatchers("/favorites", "/favorites/**").authenticated()
                         .requestMatchers("/hidden-posts", "/hidden-posts/**").authenticated()
                         .requestMatchers(HttpMethod.POST, "/reports/**").authenticated()
