@@ -87,6 +87,16 @@ class ActivityService {
                 """).param("activity", activityId).param("member", memberId).update();
     }
 
+    @Transactional
+    public void withdraw(long memberId, long activityId) {
+        var activity = lockActivity(activityId);
+        requireOpen(activityId, activity);
+        jdbc.sql("""
+                DELETE FROM brew_market.activity_applications
+                WHERE activity_id = :activity AND applicant_id = :member AND accepted_at IS NULL
+                """).param("activity", activityId).param("member", memberId).update();
+    }
+
     @Transactional(readOnly = true)
     public List<Applicant> applicants(long memberId, long activityId) {
         return jdbc.sql("""
