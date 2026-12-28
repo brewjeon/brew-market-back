@@ -92,16 +92,25 @@ class InquiryUpdatesTest {
                             .with(oidcLogin().oidcUser(member(user))).with(csrf()))
                     .andExpect(status().isNoContent());
         }
+        mockMvc.perform(delete("/activities/{id}/application", activityId)
+                        .with(oidcLogin().oidcUser(member(otherApplicant))).with(csrf()))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(put("/activities/{id}/applicants/{member}/accept", activityId, otherApplicant)
+                        .with(oidcLogin().oidcUser(member(organizer))).with(csrf()))
+                .andExpect(status().isNotFound());
         mockMvc.perform(get("/activities/{id}/applicants", activityId)
                         .with(oidcLogin().oidcUser(member(organizer))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(2));
+                .andExpect(jsonPath("$.length()").value(1));
         mockMvc.perform(put("/activities/{id}/applicants/{member}/accept", activityId, applicant)
                         .with(oidcLogin().oidcUser(member(otherApplicant))).with(csrf()))
                 .andExpect(status().isForbidden());
         mockMvc.perform(put("/activities/{id}/applicants/{member}/accept", activityId, applicant)
                         .with(oidcLogin().oidcUser(member(organizer))).with(csrf()))
                 .andExpect(status().isNoContent());
+        mockMvc.perform(delete("/activities/{id}/application", activityId)
+                        .with(oidcLogin().oidcUser(member(applicant))).with(csrf()))
+                .andExpect(status().isConflict());
         mockMvc.perform(put("/activities/{id}/applicants/{member}/accept", activityId, otherApplicant)
                         .with(oidcLogin().oidcUser(member(organizer))).with(csrf()))
                 .andExpect(status().isConflict());

@@ -37,6 +37,12 @@ class ActivityController {
         activities.apply(memberId(user), id);
     }
 
+    @DeleteMapping("/{id}/application")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void withdraw(@AuthenticationPrincipal BrewOidcUser user, @PathVariable long id) {
+        activities.withdraw(memberId(user), id);
+    }
+
     @GetMapping("/{id}/applicants")
     List<ActivityService.Applicant> applicants(@AuthenticationPrincipal BrewOidcUser user, @PathVariable long id) {
         return activities.applicants(memberId(user), id);
