@@ -119,6 +119,27 @@ class InquiryUpdatesTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].applicationState").value("ACCEPTED"))
                 .andExpect(jsonPath("$[0].meetingPlace").value("공원 입구"));
+
+        mockMvc.perform(put("/activities/{id}/cancellation", activityId)
+                        .with(oidcLogin().oidcUser(member(applicant))).with(csrf()))
+                .andExpect(status().isForbidden());
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mockMvc.perform(put("/activities/{id}/cancellation", activityId)
+                            .with(oidcLogin().oidcUser(member(organizer))).with(csrf()))
+                    .andExpect(status().isNoContent());
+        }
+        mockMvc.perform(put("/activities/{id}/application", activityId)
+                        .with(oidcLogin().oidcUser(member(otherApplicant))).with(csrf()))
+                .andExpect(status().isConflict());
+        mockMvc.perform(get("/activities").param("neighborhoodId", Long.toString(neighborhood))
+                        .with(oidcLogin().oidcUser(member(applicant))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].cancelled").value(true))
+                .andExpect(jsonPath("$[0].meetingPlace").doesNotExist());
+        mockMvc.perform(get("/activities").param("neighborhoodId", Long.toString(neighborhood))
+                        .with(oidcLogin().oidcUser(member(otherApplicant))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
     }
 
     @Test
