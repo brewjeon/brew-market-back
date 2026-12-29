@@ -18,9 +18,9 @@ import org.springframework.web.server.ResponseStatusException;
 class ActivityService {
     enum ApplicationState { NOT_APPLIED, PENDING, ACCEPTED, CLOSED }
     record Activity(String id, String title, String meetingPlace, Instant startsAt, boolean mine,
-                    boolean matched, ApplicationState applicationState) {}
+                    boolean matched, boolean cancelled, ApplicationState applicationState) {}
     record Applicant(String id, String nickname, boolean accepted) {}
-    private record ActivityAccess(long organizerId, long neighborhoodId, Instant startsAt) {}
+    private record ActivityAccess(long organizerId, long neighborhoodId, Instant startsAt, boolean cancelled) {}
 
     private final NeighborhoodService neighborhoods;
     private final JdbcClient jdbc;
@@ -31,10 +31,12 @@ class ActivityService {
         neighborhoods.requireActive(memberId, neighborhoodId);
         return jdbc.sql("""
                 SELECT a.id, a.title, a.starts_at, a.organizer_id = :member AS mine,
-                       CASE WHEN a.organizer_id = :member OR own.accepted_at IS NOT NULL
+                       CASE WHEN a.cancelled_at IS NULL AND (a.organizer_id = :member OR own.accepted_at IS NOT NULL)
                             THEN a.meeting_place END AS meeting_place,
                        accepted.applicant_id IS NOT NULL AS matched,
+                       a.cancelled_at IS NOT NULL AS cancelled,
                        CASE
+                           WHEN a.cancelled_at IS NOT NULL THEN 'CLOSED'
                            WHEN own.accepted_at IS NOT NULL THEN 'ACCEPTED'
                            WHEN accepted.applicant_id IS NOT NULL THEN 'CLOSED'
                            WHEN own.applicant_id IS NOT NULL THEN 'PENDING'
@@ -46,6 +48,7 @@ class ActivityService {
                 LEFT JOIN brew_market.activity_applications accepted
                     ON accepted.activity_id = a.id AND accepted.accepted_at IS NOT NULL
                 WHERE a.neighborhood_id = :neighborhood AND a.starts_at > CURRENT_TIMESTAMP
+                    AND (a.cancelled_at IS NULL OR a.organizer_id = :member OR own.applicant_id IS NOT NULL)
                     AND NOT EXISTS (
                         SELECT 1 FROM brew_market.member_contact_blocks b
                         WHERE (b.blocker_id, b.blocked_id)
@@ -56,7 +59,7 @@ class ActivityService {
                 .param("member", memberId).param("neighborhood", neighborhoodId)
                 .query((row, index) -> new Activity(row.getString("id"), row.getString("title"),
                         row.getString("meeting_place"), row.getObject("starts_at", OffsetDateTime.class).toInstant(),
-                        row.getBoolean("mine"), row.getBoolean("matched"),
+                        row.getBoolean("mine"), row.getBoolean("matched"), row.getBoolean("cancelled"),
                         ApplicationState.valueOf(row.getString("application_state"))))
                 .list();
     }
@@ -71,6 +74,17 @@ class ActivityService {
                 """).param("organizer", memberId).param("neighborhood", neighborhoodId)
                 .param("title", title.strip()).param("place", place.strip())
                 .param("startsAt", startsAt.atOffset(ZoneOffset.UTC)).update();
+    }
+
+    @Transactional
+    public void cancel(long memberId, long activityId) {
+        var activity = lockActivity(activityId);
+        if (activity.organizerId() != memberId) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (activity.cancelled()) return;
+        if (!activity.startsAt().isAfter(Instant.now())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        jdbc.sql("""
+                UPDATE brew_market.neighborhood_activities SET cancelled_at = CURRENT_TIMESTAMP WHERE id = :id
+                """).param("id", activityId).update();
     }
 
     @Transactional
@@ -132,11 +146,12 @@ class ActivityService {
 
     private ActivityAccess lockActivity(long id) {
         return jdbc.sql("""
-                SELECT organizer_id, neighborhood_id, starts_at
+                SELECT organizer_id, neighborhood_id, starts_at, cancelled_at IS NOT NULL AS cancelled
                 FROM brew_market.neighborhood_activities WHERE id = :id FOR UPDATE
                 """).param("id", id)
                 .query((row, index) -> new ActivityAccess(row.getLong("organizer_id"),
-                        row.getLong("neighborhood_id"), row.getObject("starts_at", OffsetDateTime.class).toInstant()))
+                        row.getLong("neighborhood_id"), row.getObject("starts_at", OffsetDateTime.class).toInstant(),
+                        row.getBoolean("cancelled")))
                 .optional().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
@@ -148,7 +163,7 @@ class ActivityService {
     }
 
     private void requireOpen(long activityId, ActivityAccess activity) {
-        if (!activity.startsAt().isAfter(Instant.now()) || jdbc.sql("""
+        if (activity.cancelled() || !activity.startsAt().isAfter(Instant.now()) || jdbc.sql("""
                 SELECT EXISTS (
                     SELECT 1 FROM brew_market.activity_applications
                     WHERE activity_id = :activity AND accepted_at IS NOT NULL

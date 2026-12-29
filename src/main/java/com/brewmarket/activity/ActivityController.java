@@ -31,6 +31,12 @@ class ActivityController {
         activities.create(memberId(user), request.neighborhoodId(), request.title(), request.meetingPlace(), request.startsAt());
     }
 
+    @PutMapping("/{id}/cancellation")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void cancel(@AuthenticationPrincipal BrewOidcUser user, @PathVariable long id) {
+        activities.cancel(memberId(user), id);
+    }
+
     @PutMapping("/{id}/application")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void apply(@AuthenticationPrincipal BrewOidcUser user, @PathVariable long id) {
